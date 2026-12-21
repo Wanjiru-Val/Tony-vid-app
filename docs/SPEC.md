@@ -92,11 +92,14 @@ Priority: **P1** = MVP, **P2** = timeline depth, **P3** = effects, **P4** = AI, 
   - `CompositionPlayer` for preview (experimental API; see risks)
   - GPU effects as custom `GlShaderProgram`s (chroma key, blends, LUTs, adjustments)
 - Kotlin Coroutines and Flow; Hilt for dependency injection
-- Room for the project library; project timelines stored as versioned JSON (kotlinx.serialization)
+- Projects stored as versioned JSON files in app storage (kotlinx.serialization), one file per project; the library lists those files
 - On-device AI: whisper.cpp (MIT licence) for captions; MediaPipe (Apache 2.0) for person segmentation
 - FFmpeg only if Media3 can't do something, using an LGPL build
 
 ### 4.2 Modules
+
+Modules are added as each milestone needs them. M0 has `app` and `core/model`.
+
 ```
 app/                 Navigation, theme, DI wiring
 core/model/          Pure Kotlin timeline model: Project, Track, Clip, Keyframe, Effect (fully unit-tested)
@@ -121,7 +124,8 @@ feature/export/      Export settings and progress
 
 ## 5. Build, delivery and testing
 - GitHub repository holds all code and this spec.
-- GitHub Actions builds a debug APK on every push to the main branch and attaches it to the run, so it can be downloaded straight to the phone and installed (Settings → allow installs from this source).
+- GitHub Actions runs the tests and builds a debug APK on every push. Builds of `main` are also published to the `latest` release, so the APK can be downloaded straight to the phone and installed (allow installs from the browser when Android asks).
+- Debug builds are signed with a fixed key kept in the repository, so each new build installs over the previous one without losing projects.
 - Unit tests for the timeline model and the model → composition mapping run in CI.
 - Manual testing on the S23 Ultra after each milestone, using a fixed set of test clips (4K60 HEVC, 1080p30 H.264, HDR10+, portrait, a voice clip, a music track).
 
