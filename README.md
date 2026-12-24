@@ -41,6 +41,12 @@ Requires JDK 17+ and the Android SDK (platform 37.2).
 
 The APK is written to `app/build/outputs/apk/debug/`.
 
+Screenshots of the main screens, rendered off-device with Robolectric, go to `app/build/screens/`:
+
+```
+./gradlew :app:testDebugUnitTest -Pscreenshots
+```
+
 ## Structure
 
 - `core/model` — the timeline model (projects, tracks, clips, edits, undo/redo). Pure Kotlin, unit-tested.

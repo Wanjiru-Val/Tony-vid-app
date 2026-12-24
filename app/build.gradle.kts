@@ -43,6 +43,15 @@ android {
     buildFeatures {
         compose = true
     }
+
+    testOptions {
+        unitTests.isIncludeAndroidResources = true
+        unitTests.all { test ->
+            test.systemProperty("roborazzi.test.record", "true")
+            // Screenshots render the real screens off-device; run them with -Pscreenshots.
+            if (!project.hasProperty("screenshots")) test.exclude("**/screens/**")
+        }
+    }
 }
 
 dependencies {
@@ -65,4 +74,10 @@ dependencies {
     implementation(libs.kotlinx.coroutines.android)
     debugImplementation(libs.compose.ui.tooling)
     testImplementation(libs.junit)
+    testImplementation("org.robolectric:robolectric:4.18.1")
+    testImplementation("io.github.takahirom.roborazzi:roborazzi:1.83.0")
+    testImplementation("io.github.takahirom.roborazzi:roborazzi-compose:1.83.0")
+    testImplementation(platform(libs.compose.bom))
+    testImplementation("androidx.compose.ui:ui-test-junit4")
+    debugImplementation("androidx.compose.ui:ui-test-manifest")
 }
