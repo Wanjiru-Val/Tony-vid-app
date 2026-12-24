@@ -27,6 +27,14 @@ import androidx.compose.material.icons.automirrored.filled.Redo
 import androidx.compose.material.icons.automirrored.filled.Undo
 import androidx.compose.material.icons.filled.AddPhotoAlternate
 import androidx.compose.material.icons.filled.AutoAwesome
+import androidx.compose.material.icons.filled.BookmarkAdd
+import androidx.compose.material.icons.filled.Equalizer
+import androidx.compose.material.icons.filled.Mic
+import androidx.compose.material.icons.filled.SkipNext
+import androidx.compose.material.icons.filled.SkipPrevious
+import androidx.compose.material.icons.filled.SwapHoriz
+import androidx.compose.material.icons.filled.SyncAlt
+import androidx.compose.material.icons.filled.ZoomIn
 import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.GraphicEq
 import androidx.compose.material.icons.filled.LibraryMusic
@@ -84,7 +92,7 @@ import com.tonyvid.core.model.FitMode
 import com.tonyvid.core.model.MediaType
 import com.tonyvid.core.model.Project
 
-private enum class Sheet { SPEED, VOLUME, CANVAS, PHOTO_DURATION, EXPORT, FILTERS, ADJUST, FADE, TEXT }
+private enum class Sheet { SPEED, VOLUME, CANVAS, PHOTO_DURATION, EXPORT, FILTERS, ADJUST, FADE, TEXT, TRANSITION, MOTION, SLIP, MIXER, VOICEOVER }
 
 @UnstableApi
 @OptIn(ExperimentalMaterial3Api::class)
@@ -119,6 +127,18 @@ fun EditorScreen(viewModel: EditorViewModel, onBack: () -> Unit) {
             pendingExport = settings
             notificationPermission.launch(android.Manifest.permission.POST_NOTIFICATIONS)
         }
+    }
+
+    val recording by viewModel.recording.collectAsStateWithLifecycle()
+    var recordStartUs by remember { mutableStateOf(0L) }
+    LaunchedEffect(recording) { if (recording) recordStartUs = positionUs }
+    val micPermission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
+        if (granted) sheet = Sheet.VOICEOVER else viewModel.showMessage("Microphone access is needed to record voiceover.")
+    }
+    val openVoiceover = {
+        val granted = androidx.core.content.ContextCompat.checkSelfPermission(context, android.Manifest.permission.RECORD_AUDIO) ==
+            android.content.pm.PackageManager.PERMISSION_GRANTED
+        if (granted) sheet = Sheet.VOICEOVER else micPermission.launch(android.Manifest.permission.RECORD_AUDIO)
     }
 
     LaunchedEffect(state.editTextId) {
@@ -180,6 +200,7 @@ fun EditorScreen(viewModel: EditorViewModel, onBack: () -> Unit) {
                 durationUs = project.durationUs,
                 isPlaying = isPlaying,
                 onTogglePlay = viewModel.preview::togglePlay,
+                onJump = viewModel::jump,
             )
             Timeline(
                 project = project,
@@ -198,6 +219,7 @@ fun EditorScreen(viewModel: EditorViewModel, onBack: () -> Unit) {
                 onMoveText = viewModel::moveTextTransient,
                 onTrimText = viewModel::trimTextTransient,
                 onGestureEnd = viewModel::commitTransient,
+                onCutTap = { clipId -> viewModel.selectCut(clipId); sheet = Sheet.TRANSITION },
                 modifier = Modifier.fillMaxWidth().height(170.dp).background(MaterialTheme.colorScheme.surfaceContainerLowest),
             )
             Toolbar {
@@ -206,10 +228,13 @@ fun EditorScreen(viewModel: EditorViewModel, onBack: () -> Unit) {
                         Tool(Icons.Filled.ContentCut, "Split", onClick = viewModel::split)
                         Tool(Icons.Filled.AutoAwesome, "Filters", onClick = { sheet = Sheet.FILTERS })
                         Tool(Icons.Filled.Tune, "Adjust", onClick = { sheet = Sheet.ADJUST })
+                        Tool(Icons.Filled.ZoomIn, "Motion", onClick = { sheet = Sheet.MOTION })
+                        Tool(Icons.Filled.SwapHoriz, "Transition", onClick = { sheet = Sheet.TRANSITION })
                         if (selectedClip.mediaType == MediaType.IMAGE) {
                             Tool(Icons.Filled.Timer, "Duration", onClick = { sheet = Sheet.PHOTO_DURATION })
                         } else {
                             Tool(Icons.Filled.Speed, "Speed", onClick = { sheet = Sheet.SPEED })
+                            Tool(Icons.Filled.SyncAlt, "Slip", onClick = { sheet = Sheet.SLIP })
                             Tool(Icons.AutoMirrored.Filled.VolumeUp, "Volume", onClick = { sheet = Sheet.VOLUME })
                             Tool(Icons.Filled.MusicNote, "Extract sound", onClick = viewModel::detachAudio)
                             Tool(Icons.Filled.PauseCircle, "Freeze", onClick = viewModel::freezeFrame)
@@ -238,8 +263,11 @@ fun EditorScreen(viewModel: EditorViewModel, onBack: () -> Unit) {
                         Tool(Icons.Filled.AddPhotoAlternate, if (state.importing) "Adding…" else "Media", enabled = !state.importing, onClick = pickMedia)
                         Tool(Icons.Filled.LibraryMusic, "Audio", enabled = !state.importing, onClick = pickAudio)
                         Tool(Icons.Filled.TextFields, "Text", onClick = viewModel::addText)
+                        Tool(Icons.Filled.Mic, "Voiceover", onClick = openVoiceover)
                         Tool(Icons.Filled.ContentCut, "Split", onClick = viewModel::split)
                         Tool(Icons.Filled.AspectRatio, "Canvas", onClick = { sheet = Sheet.CANVAS })
+                        Tool(Icons.Filled.Equalizer, "Mixer", onClick = { sheet = Sheet.MIXER })
+                        Tool(Icons.Filled.BookmarkAdd, "Marker", onClick = viewModel::toggleMarker)
                     }
                 }
             }
@@ -269,6 +297,32 @@ fun EditorScreen(viewModel: EditorViewModel, onBack: () -> Unit) {
                 onDone = { viewModel.commitTransient(); sheet = null },
             )
         }
+        Sheet.TRANSITION -> selectedClip?.let { clip ->
+            TransitionSheet(clip.transitionOut, onApply = { t, all -> viewModel.setTransition(t, all); sheet = null }, onDismiss = { sheet = null })
+        }
+        Sheet.MOTION -> selectedClip?.let { clip ->
+            MotionSheet(clip, onChange = { viewModel.setMotion(it, commit = false) }, onDone = { viewModel.commitTransient(); sheet = null })
+        }
+        Sheet.SLIP -> selectedClip?.let { clip ->
+            SlipSheet(clip, onChange = viewModel::slipTransient, onDone = { viewModel.commitTransient(); sheet = null })
+        }
+        Sheet.MIXER -> project?.let { p ->
+            MixerSheet(
+                project = p,
+                onTrackVolume = viewModel::setTrackVolume,
+                onTrackMuted = viewModel::setTrackMuted,
+                onDucking = viewModel::setDucking,
+                onFades = viewModel::setProjectFades,
+                onDismiss = { sheet = null },
+            )
+        }
+        Sheet.VOICEOVER -> VoiceoverSheet(
+            recording = recording,
+            elapsedUs = if (recording) (positionUs - recordStartUs).coerceAtLeast(0) else 0,
+            onStart = viewModel::startVoiceover,
+            onStop = viewModel::stopVoiceover,
+            onDismiss = { sheet = null },
+        )
         Sheet.FADE -> selectedAudio?.let { clip ->
             FadeSheet(clip.fadeInUs, clip.fadeOutUs, clip.durationUs, onDismiss = { sheet = null }, onApply = { i, o -> viewModel.setAudioFades(i, o); sheet = null })
         }
@@ -359,7 +413,7 @@ private fun Preview(
 }
 
 @Composable
-private fun Transport(positionUs: Long, durationUs: Long, isPlaying: Boolean, onTogglePlay: () -> Unit) {
+private fun Transport(positionUs: Long, durationUs: Long, isPlaying: Boolean, onTogglePlay: () -> Unit, onJump: (Boolean) -> Unit) {
     Row(
         Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp),
         verticalAlignment = Alignment.CenterVertically,
@@ -369,9 +423,11 @@ private fun Transport(positionUs: Long, durationUs: Long, isPlaying: Boolean, on
             style = MaterialTheme.typography.labelLarge,
             modifier = Modifier.weight(1f),
         )
+        IconButton(onClick = { onJump(false) }) { Icon(Icons.Filled.SkipPrevious, "Previous cut or marker") }
         FilledIconButton(onClick = onTogglePlay) {
             Icon(if (isPlaying) Icons.Filled.Pause else Icons.Filled.PlayArrow, if (isPlaying) "Pause" else "Play")
         }
+        IconButton(onClick = { onJump(true) }) { Icon(Icons.Filled.SkipNext, "Next cut or marker") }
         Spacer(Modifier.weight(1f))
     }
 }

@@ -97,6 +97,7 @@ fun Timeline(
     onMoveText: (id: String, startUs: Long) -> Unit,
     onTrimText: (id: String, startUs: Long, endUs: Long) -> Unit,
     onGestureEnd: () -> Unit,
+    onCutTap: (clipIdBefore: String) -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val selectedClipId = selection?.takeIf { it.kind == SelectionKind.MAIN }?.id
@@ -108,6 +109,23 @@ fun Timeline(
     val scroll = rememberScrollState()
     var userScrolling by remember { mutableStateOf(false) }
     val thumbs = remember { mutableStateMapOf<String, ImageBitmap>() }
+
+    // Moving text or audio snaps to cuts, markers, the playhead and the start.
+    val snapPoints = remember(project, positionUs) {
+        (project.mainTrack.startTimesUs() + project.durationUs + project.markers + positionUs + 0L).distinct()
+    }
+    val snapThresholdUs = (with(density) { 10.dp.toPx() } / pxPerSecond * MICROS_PER_SECOND).toLong()
+    fun snap(startUs: Long, durationUs: Long): Long {
+        val bestStart = snapPoints.minByOrNull { kotlin.math.abs(it - startUs) }
+        val bestEnd = snapPoints.minByOrNull { kotlin.math.abs(it - (startUs + durationUs)) }
+        val dStart = bestStart?.let { kotlin.math.abs(it - startUs) } ?: Long.MAX_VALUE
+        val dEnd = bestEnd?.let { kotlin.math.abs(it - (startUs + durationUs)) } ?: Long.MAX_VALUE
+        return when {
+            dStart <= snapThresholdUs && dStart <= dEnd -> bestStart!!
+            dEnd <= snapThresholdUs -> bestEnd!! - durationUs
+            else -> startUs
+        }
+    }
 
     val currentPxPerSecond by rememberUpdatedState(pxPerSecond)
     val currentOnSeek by rememberUpdatedState(onSeek)
@@ -171,7 +189,7 @@ fun Timeline(
             val totalWidthPx = project.durationUs / MICROS_PER_SECOND.toFloat() * pxPerSecond
             Row {
                 Spacer(Modifier.width(halfViewport))
-                Ruler(totalWidthPx, pxPerSecond, scroll, viewportPx, with(density) { halfViewport.toPx() })
+                Ruler(totalWidthPx, pxPerSecond, scroll, viewportPx, with(density) { halfViewport.toPx() }, project.markers)
                 Spacer(Modifier.width(halfViewport))
             }
             Row(Modifier.padding(top = 6.dp)) {
@@ -194,6 +212,9 @@ fun Timeline(
                         onTrimEnd = onTrimEnd,
                     )
                     clipStartPx += widthPx
+                    if (clip !== project.mainTrack.clips.last()) {
+                        CutButton(hasTransition = clip.transitionOut != null, onTap = { onCutTap(clip.id) })
+                    }
                 }
                 Spacer(Modifier.width(halfViewport))
             }
@@ -214,7 +235,7 @@ fun Timeline(
                             leadPx = leadPx,
                             pxPerSecond = pxPerSecond,
                             onTap = { onSelect(Selection(SelectionKind.TEXT, item.id)) },
-                            onMove = { onMoveText(item.id, it) },
+                            onMove = { onMoveText(item.id, snap(it, item.durationUs)) },
                             onTrimStart = { onTrimText(item.id, it, item.endUs) },
                             onTrimEnd = { onTrimText(item.id, item.startUs, it) },
                             onGestureEnd = onGestureEnd,
@@ -237,7 +258,7 @@ fun Timeline(
                             pxPerSecond = pxPerSecond,
                             muted = clip.volume == 0f,
                             onTap = { onSelect(Selection(SelectionKind.AUDIO, clip.id)) },
-                            onMove = { onMoveAudio(clip.id, it) },
+                            onMove = { onMoveAudio(clip.id, snap(it, clip.durationUs)) },
                             onTrimStart = { newStart ->
                                 onTrimAudio(clip.id, clip.sourceStartUs + ((newStart - clip.startUs) * clip.speed).toLong(), clip.sourceEndUs)
                             },
@@ -264,7 +285,7 @@ fun Timeline(
 
 /** Second marks with labels; the spacing adapts to the zoom level. */
 @Composable
-private fun Ruler(totalWidthPx: Float, pxPerSecond: Float, scroll: ScrollState, viewportPx: Int, leadPx: Float) {
+private fun Ruler(totalWidthPx: Float, pxPerSecond: Float, scroll: ScrollState, viewportPx: Int, leadPx: Float, markers: List<Long>) {
     val measurer = rememberTextMeasurer()
     val labelColor = MaterialTheme.colorScheme.onSurfaceVariant
     val density = LocalDensity.current
@@ -287,6 +308,18 @@ private fun Ruler(totalWidthPx: Float, pxPerSecond: Float, scroll: ScrollState, 
                 drawText(measurer, formatRulerTime(seconds), Offset(x + 3.dp.toPx(), 0f), TextStyle(color = labelColor, fontSize = 10.sp))
             }
             i++
+        }
+        // Markers: small downward triangles.
+        val markerColor = Color(0xFFF5C542)
+        for (m in markers) {
+            val x = m / MICROS_PER_SECOND.toFloat() * pxPerSecond
+            val path = androidx.compose.ui.graphics.Path().apply {
+                moveTo(x - 5.dp.toPx(), 0f)
+                lineTo(x + 5.dp.toPx(), 0f)
+                lineTo(x, 9.dp.toPx())
+                close()
+            }
+            drawPath(path, markerColor)
         }
     }
 }
@@ -599,6 +632,25 @@ private fun LaneItem(
                     Box(Modifier.width(HandleWidth).fillMaxHeight().background(Color.White.copy(alpha = 0.9f)))
                 }
             }
+        }
+    }
+}
+
+/** A small button on a cut between clips; opens the transition for that cut. Takes no width. */
+@Composable
+private fun CutButton(hasTransition: Boolean, onTap: () -> Unit) {
+    Box(Modifier.width(0.dp).height(ClipHeight)) {
+        Box(
+            Modifier
+                .offset(x = (-11).dp, y = 17.dp)
+                .width(22.dp)
+                .height(22.dp)
+                .clip(RoundedCornerShape(4.dp))
+                .background(if (hasTransition) Color(0xFFF5C542) else Color.White.copy(alpha = 0.85f))
+                .pointerInput(Unit) { detectTapGestures { onTap() } },
+            contentAlignment = Alignment.Center,
+        ) {
+            Text(if (hasTransition) "◆" else "+", color = Color.Black, style = MaterialTheme.typography.labelSmall)
         }
     }
 }

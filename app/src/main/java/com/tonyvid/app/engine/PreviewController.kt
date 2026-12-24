@@ -105,6 +105,15 @@ class PreviewController(context: Context, private val scope: CoroutineScope) {
 
     fun pause() = player.pause()
 
+    fun play() {
+        if (hasComposition) player.play()
+    }
+
+    /** Silences the preview, e.g. while recording voiceover so the mic doesn't pick it up. */
+    fun setMuted(muted: Boolean) {
+        player.volume = if (muted) 0f else 1f
+    }
+
     fun seekTo(timeUs: Long) {
         val clamped = timeUs.coerceIn(0, durationUs.coerceAtLeast(0))
         _positionUs.value = clamped

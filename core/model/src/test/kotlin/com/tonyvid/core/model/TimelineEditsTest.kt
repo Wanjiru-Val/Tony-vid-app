@@ -1,0 +1,66 @@
+package com.tonyvid.core.model
+
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+class TimelineEditsTest {
+    private val s = MICROS_PER_SECOND
+    private fun video(id: String, seconds: Long) =
+        Clip(id = id, mediaUri = "content://v/$id", mediaType = MediaType.VIDEO, sourceDurationUs = seconds * s)
+
+    private val base = Project(id = "p", name = "t", createdAtMs = 0, updatedAtMs = 0)
+        .addClips(listOf(video("a", 4), video("b", 6)))
+
+    @Test
+    fun interpolationEasesBetweenKeyframes() {
+        val kf = listOf(Keyframe(0, scale = 1f, easing = Easing.LINEAR), Keyframe(2 * s, scale = 2f))
+        assertEquals(1.5f, interpolate(kf, 1 * s).scale, 0.001f)
+        assertEquals(1f, interpolate(kf, -5).scale, 0.001f)
+        assertEquals(2f, interpolate(kf, 9 * s).scale, 0.001f)
+        assertEquals(0.5f, ease(Easing.EASE_IN_OUT, 0.5f), 0.001f)
+    }
+
+    @Test
+    fun zoomPresetGrowsOverClip() {
+        val m = Motion(MotionPreset.ZOOM_IN, strength = 1f)
+        assertEquals(1f, m.transformAt(0, 4 * s).scale, 0.001f)
+        assertEquals(1.4f, m.transformAt(4 * s, 4 * s).scale, 0.001f)
+        assertTrue(Motion().transformAt(2 * s, 4 * s).isIdentity)
+    }
+
+    @Test
+    fun lastClipCannotHaveTransition() {
+        assertNull(base.setTransition("b", Transition(TransitionType.DIP_BLACK)))
+        val p = base.setTransitionForAll(Transition(TransitionType.FLASH))
+        assertEquals(TransitionType.FLASH, p.mainTrack.clips[0].transitionOut?.type)
+        assertNull(p.mainTrack.clips[1].transitionOut)
+        assertEquals(listOf(4 * s to Transition(TransitionType.FLASH)), p.cuts())
+    }
+
+    @Test
+    fun slipKeepsLength() {
+        val trimmed = base.trimClip("b", 1 * s, 3 * s)!!
+        val slipped = trimmed.slipClip("b", 10 * s)!!.mainTrack.clips[1]
+        assertEquals(4 * s, slipped.sourceStartUs)
+        assertEquals(6 * s, slipped.sourceEndUs)
+    }
+
+    @Test
+    fun voiceRangesMerge() {
+        fun voice(id: String, start: Long, len: Long) =
+            Clip(id = id, mediaUri = "file://$id", mediaType = MediaType.AUDIO, sourceDurationUs = len * s, startUs = start * s)
+        val p = base.addVoiceClip(voice("v1", 1, 2), "t1").addVoiceClip(voice("v2", 3, 2), "t1").addVoiceClip(voice("v3", 7, 1), "t1")
+        assertEquals(1, p.audioTracks.size)
+        assertTrue(p.audioTracks.single().isVoice)
+        assertEquals(listOf(1 * s..5 * s - 1, 7 * s until 8 * s), p.voiceRanges())
+    }
+
+    @Test
+    fun markersToggle() {
+        val p = base.toggleMarker(2 * s).toggleMarker(1 * s)
+        assertEquals(listOf(1 * s, 2 * s), p.markers)
+        assertEquals(listOf(1 * s), p.toggleMarker(2 * s + 50_000).markers)
+    }
+}

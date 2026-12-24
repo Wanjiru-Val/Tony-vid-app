@@ -17,6 +17,11 @@ data class Project(
     val exportSettings: ExportSettings = ExportSettings(),
     val tracks: List<Track> = listOf(Track(id = MAIN_TRACK_ID, kind = TrackKind.MAIN)),
     val texts: List<TextItem> = emptyList(),
+    /** Fade from black at the start and to black at the end. */
+    val fadeInUs: Micros = 0L,
+    val fadeOutUs: Micros = 0L,
+    val ducking: Ducking = Ducking(),
+    val markers: List<Micros> = emptyList(),
     val schemaVersion: Int = SCHEMA_VERSION,
 ) {
     val mainTrack: Track get() = tracks.first { it.kind == TrackKind.MAIN }
@@ -58,6 +63,10 @@ sealed interface CanvasBackground {
     data class Solid(val argb: Long) : CanvasBackground
 }
 
+/** Lowers music and other sound while voiceover plays. */
+@Serializable
+data class Ducking(val enabled: Boolean = true, val level: Float = 0.3f)
+
 @Serializable
 enum class TrackKind { MAIN, OVERLAY, TEXT, AUDIO }
 
@@ -67,6 +76,10 @@ data class Track(
     val kind: TrackKind,
     val clips: List<Clip> = emptyList(),
     val muted: Boolean = false,
+    /** Track level, multiplied with each clip's volume. */
+    val volume: Float = 1f,
+    /** Voiceover tracks lower the music while they play, when ducking is on. */
+    val isVoice: Boolean = false,
 ) {
     /** On the main track clips play back to back, so the duration is the sum of clip durations. */
     val durationUs: Micros get() = clips.sumOf { it.durationUs }
@@ -105,6 +118,12 @@ data class Clip(
     val color: ColorGrade = ColorGrade(),
     /** Display name, e.g. a music file's title. */
     val name: String? = null,
+    val motion: Motion = Motion(),
+    /** Effect across the cut after this clip (main track only). */
+    val transitionOut: Transition? = null,
+    /** Display size of the source (rotation applied), when known. */
+    val width: Int = 0,
+    val height: Int = 0,
 ) {
     init {
         require(sourceStartUs >= 0) { "sourceStartUs must be >= 0" }

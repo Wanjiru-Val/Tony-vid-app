@@ -5,7 +5,6 @@ import androidx.media3.common.C
 import androidx.media3.common.Effect
 import androidx.media3.common.MediaItem
 import androidx.media3.common.audio.AudioProcessor
-import androidx.media3.common.audio.DefaultGainProvider
 import androidx.media3.common.audio.GainProcessor
 import androidx.media3.common.audio.SpeedProvider
 import androidx.media3.common.util.UnstableApi
@@ -20,6 +19,7 @@ import com.tonyvid.core.model.PixelSize
 import com.tonyvid.core.model.Project
 import com.tonyvid.core.model.GradeParams
 import com.tonyvid.core.model.audioClipsWithinDuration
+import com.tonyvid.core.model.voiceRanges
 import androidx.media3.effect.OverlayEffect
 
 /**
@@ -39,19 +39,33 @@ object CompositionFactory {
         val clips = project.mainTrack.clips
         if (clips.isEmpty()) return null
 
-        val items = clips.map { clip -> editedItem(clip, project, outputSize, frameRate) }
+        val starts = project.mainTrack.startTimesUs()
+        val voice = if (project.ducking.enabled) project.voiceRanges() else emptyList()
+        val mainTrack = project.mainTrack
+        val items = clips.mapIndexed { i, clip ->
+            val gain = gainPlan(clip, mainTrack.volume, starts[i], voice, project.ducking.level)
+            editedItem(clip, project, outputSize, frameRate, gain, removeAudio = mainTrack.muted)
+        }
         // An audio+video sequence fills photos and muted clips with silence.
         val sequences = mutableListOf(EditedMediaItemSequence.withAudioAndVideoFrom(items))
-        project.audioTracks.forEach { track ->
-            audioSequence(project.audioClipsWithinDuration(track), project.durationUs)?.let { sequences += it }
+        project.audioTracks.filter { !it.muted }.forEach { track ->
+            val duck = if (track.isVoice) emptyList() else voice
+            audioSequence(project.audioClipsWithinDuration(track), project.durationUs) { clip ->
+                gainPlan(clip, track.volume, clip.startUs, duck, project.ducking.level)
+            }?.let { sequences += it }
         }
 
-        val compositionEffects = if (project.texts.isEmpty()) Effects.EMPTY else {
-            val store = textStore ?: TextStore(project.texts)
-            val renderer = TextRenderer(minOf(outputSize.width, outputSize.height))
-            val overlays = project.texts.map { TextItemOverlay(it.id, store, renderer) }
-            Effects(emptyList(), listOf(OverlayEffect(overlays)))
+        val videoEffects = buildList<Effect> {
+            // Motion, transitions and fades act on the canvas; titles go on top, unmoved.
+            val plan = TimelinePlan(project)
+            if (!plan.isEmpty) add(TimelineEffect(plan))
+            if (project.texts.isNotEmpty()) {
+                val store = textStore ?: TextStore(project.texts)
+                val renderer = TextRenderer(minOf(outputSize.width, outputSize.height))
+                add(OverlayEffect(project.texts.map { TextItemOverlay(it.id, store, renderer) }))
+            }
         }
+        val compositionEffects = if (videoEffects.isEmpty()) Effects.EMPTY else Effects(emptyList(), videoEffects)
 
         return Composition.Builder(sequences)
             .setEffects(compositionEffects)
@@ -61,13 +75,13 @@ object CompositionFactory {
     }
 
     /** One audio track as an audio-only sequence: clips at their positions with silence between. */
-    private fun audioSequence(clips: List<Clip>, projectDurationUs: Long): EditedMediaItemSequence? {
+    private fun audioSequence(clips: List<Clip>, projectDurationUs: Long, gain: (Clip) -> GainPlan): EditedMediaItemSequence? {
         if (clips.isEmpty()) return null
         val builder = EditedMediaItemSequence.Builder(setOf(C.TRACK_TYPE_AUDIO))
         var cursor = 0L
         for (clip in clips.sortedBy { it.startUs }) {
             if (clip.startUs > cursor) builder.addGap(clip.startUs - cursor)
-            builder.addItem(audioItem(clip))
+            builder.addItem(audioItem(clip, gain(clip)))
             cursor = maxOf(cursor, clip.startUs) + clip.durationUs
         }
         // Pad to the end so every sequence is the same length as the video.
@@ -75,7 +89,7 @@ object CompositionFactory {
         return builder.build()
     }
 
-    private fun audioItem(clip: Clip): EditedMediaItem {
+    private fun audioItem(clip: Clip, gain: GainPlan): EditedMediaItem {
         val mediaItem = MediaItem.Builder()
             .setUri(Uri.parse(clip.mediaUri))
             .apply { clip.mimeType?.let { setMimeType(it) } }
@@ -89,26 +103,26 @@ object CompositionFactory {
         val builder = EditedMediaItem.Builder(mediaItem).setDurationUs(clip.sourceDurationUs)
         if (clip.speed != 1f) builder.setSpeed(ConstantSpeedProvider(clip.speed))
         if (clip.volume == 0f) builder.setRemoveAudio(true)
-        val processors = gainProcessor(clip)?.let { listOf<AudioProcessor>(it) } ?: emptyList()
+        val processors = if (gain.isUnity) emptyList() else listOf<AudioProcessor>(GainProcessor(PlanGainProvider(gain)))
         return builder.setEffects(Effects(processors, emptyList())).build()
     }
 
-    /** Volume and fades. A fade replaces the default gain, so each fade shape includes the volume. */
-    private fun gainProcessor(clip: Clip): GainProcessor? {
-        val volume = clip.volume
-        if (volume == 1f && clip.fadeInUs <= 1 && clip.fadeOutUs <= 1) return null
-        val builder = DefaultGainProvider.Builder(volume)
-        if (clip.fadeInUs > 1) {
-            builder.addFadeAt(0, clip.fadeInUs) { i, n -> volume * DefaultGainProvider.FADE_IN_EQUAL_POWER.getGainFactorAt(i, n) }
-        }
-        if (clip.fadeOutUs > 1) {
-            val start = (clip.durationUs - clip.fadeOutUs).coerceAtLeast(0)
-            builder.addFadeAt(start, clip.fadeOutUs) { i, n -> volume * DefaultGainProvider.FADE_OUT_EQUAL_POWER.getGainFactorAt(i, n) }
-        }
-        return GainProcessor(builder.build())
+    /** Volume (clip x track), fades and ducking under voiceover, for a clip starting at [timelineStartUs]. */
+    private fun gainPlan(clip: Clip, trackVolume: Float, timelineStartUs: Long, voice: List<LongRange>, duckLevel: Float): GainPlan {
+        val end = timelineStartUs + clip.durationUs
+        val duck = voice.filter { it.first < end + GainPlan.RAMP_US && it.last > timelineStartUs - GainPlan.RAMP_US }
+            .map { (it.first - timelineStartUs)..(it.last - timelineStartUs) }
+        return GainPlan(clip.volume * trackVolume, clip.durationUs, clip.fadeInUs, clip.fadeOutUs, duck, duckLevel)
     }
 
-    private fun editedItem(clip: Clip, project: Project, outputSize: PixelSize, frameRate: Int): EditedMediaItem {
+    private fun editedItem(
+        clip: Clip,
+        project: Project,
+        outputSize: PixelSize,
+        frameRate: Int,
+        gain: GainPlan,
+        removeAudio: Boolean,
+    ): EditedMediaItem {
         val uri = Uri.parse(clip.mediaUri)
         val builder = when (clip.mediaType) {
             MediaType.IMAGE -> {
@@ -135,9 +149,10 @@ object CompositionFactory {
         }
 
         if (clip.speed != 1f) builder.setSpeed(ConstantSpeedProvider(clip.speed))
-        if (clip.volume == 0f) builder.setRemoveAudio(true)
+        val silent = removeAudio || clip.volume == 0f
+        if (silent) builder.setRemoveAudio(true)
 
-        val audioProcessors = if (clip.volume == 0f) emptyList() else listOfNotNull<AudioProcessor>(gainProcessor(clip))
+        val audioProcessors = if (silent || gain.isUnity) emptyList() else listOf<AudioProcessor>(GainProcessor(PlanGainProvider(gain)))
         val background = project.canvas.background
         val grade = clip.color.resolve()
         val videoEffects = listOfNotNull<Effect>(

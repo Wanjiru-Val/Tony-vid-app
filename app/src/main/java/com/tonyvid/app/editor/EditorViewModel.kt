@@ -11,6 +11,7 @@ import com.tonyvid.app.engine.FrameGrabber
 import com.tonyvid.app.engine.MediaProbe
 import com.tonyvid.app.engine.PreviewController
 import com.tonyvid.app.engine.ThumbnailLoader
+import com.tonyvid.app.engine.VoiceRecorder
 import com.tonyvid.core.model.AspectRatio
 import com.tonyvid.core.model.CanvasBackground
 import com.tonyvid.core.model.Clip
@@ -22,6 +23,18 @@ import com.tonyvid.core.model.MediaType
 import com.tonyvid.core.model.Micros
 import com.tonyvid.core.model.Project
 import com.tonyvid.core.model.TextItem
+import com.tonyvid.core.model.Ducking
+import com.tonyvid.core.model.Motion
+import com.tonyvid.core.model.Transition
+import com.tonyvid.core.model.addVoiceClip
+import com.tonyvid.core.model.cuts
+import com.tonyvid.core.model.setMotion
+import com.tonyvid.core.model.setTrackMuted
+import com.tonyvid.core.model.setTrackVolume
+import com.tonyvid.core.model.setTransition
+import com.tonyvid.core.model.setTransitionForAll
+import com.tonyvid.core.model.slipClip
+import com.tonyvid.core.model.toggleMarker
 import com.tonyvid.core.model.addAudioClip
 import com.tonyvid.core.model.addClips
 import com.tonyvid.core.model.addText
@@ -446,6 +459,91 @@ class EditorViewModel(private val app: Application, private val projectId: Strin
 
     // endregion
 
+    // region Timeline depth: transitions, motion, mixer, markers, slip, voiceover
+
+    fun setTransition(transition: Transition?, applyToAll: Boolean) {
+        val id = selectedId(SelectionKind.MAIN) ?: return
+        if (applyToAll) edit { it.setTransitionForAll(transition) }
+        else edit("The last clip has nothing after it to transition to.") { it.setTransition(id, transition) }
+    }
+
+    /** Selects the clip before a cut, for the transition button drawn on the cut. */
+    fun selectCut(clipId: String) = select(SelectionKind.MAIN, clipId)
+
+    fun setMotion(motion: Motion, commit: Boolean) {
+        val id = selectedId(SelectionKind.MAIN) ?: return
+        if (commit) edit { it.setMotion(id, motion) } else {
+            updateTransient { it.setMotion(id, motion) }
+            previewSoon()
+        }
+    }
+
+    fun slipTransient(newSourceStartUs: Micros) {
+        val id = selectedId(SelectionKind.MAIN) ?: return
+        updateTransient { it.slipClip(id, newSourceStartUs) }
+        previewSoon()
+    }
+
+    fun setTrackVolume(trackId: String, volume: Float) = edit { it.setTrackVolume(trackId, volume) }
+
+    fun setTrackMuted(trackId: String, muted: Boolean) = edit { it.setTrackMuted(trackId, muted) }
+
+    fun setDucking(ducking: Ducking) = edit { it.copy(ducking = ducking) }
+
+    fun setProjectFades(fadeInUs: Micros, fadeOutUs: Micros) = edit { it.copy(fadeInUs = fadeInUs, fadeOutUs = fadeOutUs) }
+
+    fun toggleMarker() = edit { it.toggleMarker(playheadUs) }
+
+    /** Jumps to the next (or previous) marker or cut from the playhead. */
+    fun jump(forward: Boolean) {
+        val project = current ?: return
+        val points = (project.markers + project.cuts().map { it.first } + 0L + project.durationUs).distinct().sorted()
+        val now = playheadUs
+        val target = if (forward) points.firstOrNull { it > now + 50_000 } else points.lastOrNull { it < now - 50_000 }
+        target?.let { preview.seekTo(it) }
+    }
+
+    private val recorder = VoiceRecorder(app)
+    private var recordStartUs = 0L
+    private val _recording = MutableStateFlow(false)
+    val recording: StateFlow<Boolean> = _recording.asStateFlow()
+
+    fun startVoiceover() {
+        if (recorder.isRecording) return
+        runCatching { recorder.start() }.onFailure {
+            showMessage("Couldn't start the microphone: ${it.message}")
+            return
+        }
+        recordStartUs = playheadUs
+        _recording.value = true
+        preview.setMuted(true)
+        preview.play()
+    }
+
+    fun stopVoiceover() {
+        if (!recorder.isRecording) return
+        val uri = recorder.stop()
+        _recording.value = false
+        preview.pause()
+        preview.setMuted(false)
+        if (uri == null) {
+            showMessage("Nothing was recorded.")
+            return
+        }
+        viewModelScope.launch {
+            val (clips, _) = probe.toClips(listOf(uri))
+            val clip = clips.firstOrNull() ?: run {
+                showMessage("The recording couldn't be read.")
+                return@launch
+            }
+            val voice = clip.copy(mediaType = MediaType.AUDIO, startUs = recordStartUs, name = "Voiceover")
+            edit { it.addVoiceClip(voice, newId()) }
+            select(SelectionKind.AUDIO, voice.id)
+        }
+    }
+
+    // endregion
+
     // region Export
 
     fun export(settings: ExportSettings) {
@@ -475,6 +573,7 @@ class EditorViewModel(private val app: Application, private val projectId: Strin
     // endregion
 
     override fun onCleared() {
+        if (recorder.isRecording) recorder.cancel()
         current?.let { project ->
             // Final save; must outlive the view model's scope.
             CoroutineScope(Dispatchers.IO).launch { withContext(NonCancellable) { store.save(project) } }
