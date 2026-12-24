@@ -5,6 +5,7 @@ import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.tonyvid.app.data.ProjectStore
 import com.tonyvid.core.model.Project
+import com.tonyvid.core.model.applyTemplate
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -13,6 +14,11 @@ import kotlinx.coroutines.launch
 class LibraryViewModel(app: Application) : AndroidViewModel(app) {
 
     private val store = ProjectStore(app.filesDir)
+    private val assets = com.tonyvid.app.data.AssetStore(app)
+    private val probe = com.tonyvid.app.engine.MediaProbe(app)
+
+    private val _templates = MutableStateFlow<List<Project>>(emptyList())
+    val templates: StateFlow<List<Project>> = _templates.asStateFlow()
 
     private val _projects = MutableStateFlow<List<Project>?>(null)
 
@@ -23,7 +29,26 @@ class LibraryViewModel(app: Application) : AndroidViewModel(app) {
         refresh()
     }
 
-    fun refresh() = viewModelScope.launch { _projects.value = store.list() }
+    fun refresh() = viewModelScope.launch {
+        _projects.value = store.list()
+        _templates.value = assets.templates()
+    }
+
+    /** Creates a project from [template], filling its clip slots with the picked media in order. */
+    fun createFromTemplate(template: Project, uris: List<android.net.Uri>, onCreated: (Project) -> Unit) = viewModelScope.launch {
+        val (clips, _) = probe.toClips(uris)
+        if (clips.isEmpty()) return@launch
+        val now = System.currentTimeMillis()
+        val project = template.applyTemplate(clips, java.util.UUID.randomUUID().toString(), template.name.removeSuffix(" template"), now)
+        store.save(project)
+        refresh().join()
+        onCreated(project)
+    }
+
+    fun deleteTemplate(id: String) = viewModelScope.launch {
+        assets.deleteTemplate(id)
+        refresh()
+    }
 
     fun create(onCreated: (Project) -> Unit) = viewModelScope.launch {
         val count = _projects.value.orEmpty().size

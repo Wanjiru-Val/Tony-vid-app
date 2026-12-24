@@ -37,6 +37,7 @@ class MainActivity : ComponentActivity() {
 @Composable
 private fun AppRoot(libraryViewModel: LibraryViewModel = viewModel()) {
     val projects by libraryViewModel.projects.collectAsStateWithLifecycle()
+    val templates by libraryViewModel.templates.collectAsStateWithLifecycle()
     var openProjectId by rememberSaveable { mutableStateOf<String?>(null) }
     val app = LocalContext.current.applicationContext as Application
 
@@ -55,7 +56,10 @@ private fun AppRoot(libraryViewModel: LibraryViewModel = viewModel()) {
     } else {
         LibraryScreen(
             projects = projects,
+            templates = templates,
             onCreate = { libraryViewModel.create { openProjectId = it.id } },
+            onCreateFromTemplate = { t, uris -> libraryViewModel.createFromTemplate(t, uris) { openProjectId = it.id } },
+            onDeleteTemplate = { libraryViewModel.deleteTemplate(it.id) },
             onOpen = { openProjectId = it.id },
             onRename = { project, name -> libraryViewModel.rename(project.id, name) },
             onDuplicate = { libraryViewModel.duplicate(it.id) },

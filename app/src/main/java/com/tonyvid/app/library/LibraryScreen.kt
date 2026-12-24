@@ -15,6 +15,7 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.Dashboard
 import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Card
@@ -53,7 +54,10 @@ import java.util.Date
 @Composable
 fun LibraryScreen(
     projects: List<Project>?,
+    templates: List<Project>,
     onCreate: () -> Unit,
+    onCreateFromTemplate: (Project, List<android.net.Uri>) -> Unit,
+    onDeleteTemplate: (Project) -> Unit,
     onOpen: (Project) -> Unit,
     onRename: (Project, String) -> Unit,
     onDuplicate: (Project) -> Unit,
@@ -62,6 +66,11 @@ fun LibraryScreen(
     val scrollBehavior = TopAppBarDefaults.exitUntilCollapsedScrollBehavior()
     var renaming by remember { mutableStateOf<Project?>(null) }
     var deleting by remember { mutableStateOf<Project?>(null) }
+    var choosingTemplate by remember { mutableStateOf(false) }
+    var pendingTemplate by remember { mutableStateOf<Project?>(null) }
+    val picker = androidx.activity.compose.rememberLauncherForActivityResult(
+        androidx.activity.result.contract.ActivityResultContracts.PickMultipleVisualMedia(),
+    ) { uris -> pendingTemplate?.let { t -> if (uris.isNotEmpty()) onCreateFromTemplate(t, uris) }; pendingTemplate = null }
 
     Scaffold(
         modifier = Modifier.nestedScroll(scrollBehavior.nestedScrollConnection),
@@ -69,11 +78,18 @@ fun LibraryScreen(
             LargeTopAppBar(title = { Text(stringResource(R.string.app_name)) }, scrollBehavior = scrollBehavior)
         },
         floatingActionButton = {
-            ExtendedFloatingActionButton(
-                onClick = onCreate,
-                icon = { Icon(Icons.Filled.Add, contentDescription = null) },
-                text = { Text("New project") },
-            )
+            Column(horizontalAlignment = Alignment.End, verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                if (templates.isNotEmpty()) {
+                    androidx.compose.material3.SmallFloatingActionButton(onClick = { choosingTemplate = true }) {
+                        Icon(Icons.Filled.Dashboard, contentDescription = "New from template")
+                    }
+                }
+                ExtendedFloatingActionButton(
+                    onClick = onCreate,
+                    icon = { Icon(Icons.Filled.Add, contentDescription = null) },
+                    text = { Text("New project") },
+                )
+            }
         },
     ) { padding ->
         when {
@@ -109,6 +125,31 @@ fun LibraryScreen(
             initial = project.name,
             onDismiss = { renaming = null },
             onConfirm = { onRename(project, it); renaming = null },
+        )
+    }
+
+    if (choosingTemplate) {
+        AlertDialog(
+            onDismissRequest = { choosingTemplate = false },
+            title = { Text("New from template") },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    templates.forEach { t ->
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            TextButton(onClick = {
+                                choosingTemplate = false
+                                pendingTemplate = t
+                                picker.launch(androidx.activity.result.PickVisualMediaRequest(androidx.activity.result.contract.ActivityResultContracts.PickVisualMedia.ImageAndVideo))
+                            }, modifier = Modifier.weight(1f)) {
+                                Text("${t.name} · ${t.mainTrack.clips.size} clips", modifier = Modifier.fillMaxWidth())
+                            }
+                            TextButton(onClick = { onDeleteTemplate(t) }) { Text("Delete") }
+                        }
+                    }
+                    Text("Pick your clips in order; they fill the template's slots.", style = MaterialTheme.typography.bodySmall)
+                }
+            },
+            confirmButton = { TextButton(onClick = { choosingTemplate = false }) { Text("Close") } },
         )
     }
 

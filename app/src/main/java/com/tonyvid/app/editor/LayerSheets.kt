@@ -155,7 +155,7 @@ fun AudioEffectSheet(current: AudioEffect, onPick: (AudioEffect) -> Unit, onDone
 }
 
 @Composable
-fun LutSheet(grade: ColorGrade, onChoose: () -> Unit, onRemove: () -> Unit, onDone: () -> Unit) {
+fun LutSheet(grade: ColorGrade, library: List<com.tonyvid.app.data.Asset>, onPick: (com.tonyvid.app.data.Asset) -> Unit, onChoose: () -> Unit, onRemove: () -> Unit, onDone: () -> Unit) {
     Sheet("LUT", onDone) {
         Text(
             "Apply a colour lookup table (.cube) from your phone, such as a camera log-to-normal LUT or a film look.",
@@ -167,7 +167,53 @@ fun LutSheet(grade: ColorGrade, onChoose: () -> Unit, onRemove: () -> Unit, onDo
         Spacer(Modifier.height(12.dp))
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             if (grade.lutPath != null) OutlinedButton(onClick = onRemove, modifier = Modifier.weight(1f)) { Text("Remove") }
-            Button(onClick = onChoose, modifier = Modifier.weight(1f)) { Text(if (grade.lutPath == null) "Choose .cube file" else "Replace") }
+            Button(onClick = onChoose, modifier = Modifier.weight(1f)) { Text("Import .cube file") }
+        }
+        if (library.isNotEmpty()) {
+            Spacer(Modifier.height(12.dp))
+            Text("Your LUTs", style = MaterialTheme.typography.titleSmall)
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                library.forEach { a -> FilterChip(grade.lutPath == a.path, { onPick(a) }, { Text(a.name) }) }
+            }
+        }
+    }
+}
+
+@Composable
+fun CaptionsSheet(
+    progress: Float?,
+    hasCaptions: Boolean,
+    onGenerate: () -> Unit,
+    onCancel: () -> Unit,
+    onRemove: () -> Unit,
+    onExportSrt: () -> Unit,
+    onDone: () -> Unit,
+) {
+    Sheet("Captions", onDone) {
+        Text(
+            "Turns speech in the video and voiceover into captions, on the phone. Uses the phone's language setting. " +
+                "Each caption can then be edited like any text.",
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+        Spacer(Modifier.height(12.dp))
+        if (progress != null) {
+            androidx.compose.material3.LinearProgressIndicator(progress = { progress }, modifier = Modifier.fillMaxWidth())
+            Spacer(Modifier.height(8.dp))
+            Text("Listening… ${(progress * 100).roundToInt()}%")
+            Spacer(Modifier.height(8.dp))
+            OutlinedButton(onClick = onCancel, modifier = Modifier.fillMaxWidth()) { Text("Cancel") }
+        } else {
+            Button(onClick = onGenerate, modifier = Modifier.fillMaxWidth()) { Text(if (hasCaptions) "Generate again (replaces captions)" else "Generate captions") }
+            if (hasCaptions) {
+                Spacer(Modifier.height(8.dp))
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    OutlinedButton(onClick = onRemove, modifier = Modifier.weight(1f)) { Text("Remove all") }
+                    OutlinedButton(onClick = onExportSrt, modifier = Modifier.weight(1f)) { Text("Save .srt") }
+                }
+                Spacer(Modifier.height(8.dp))
+                Text("To restyle every caption, edit one and tap \"Use this style for all captions\".", style = MaterialTheme.typography.bodySmall)
+            }
         }
     }
 }

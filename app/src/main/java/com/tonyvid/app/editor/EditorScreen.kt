@@ -27,6 +27,8 @@ import androidx.compose.material.icons.automirrored.filled.Redo
 import androidx.compose.material.icons.automirrored.filled.Undo
 import androidx.compose.material.icons.filled.AddPhotoAlternate
 import androidx.compose.material.icons.filled.AutoAwesome
+import androidx.compose.material.icons.filled.ClosedCaption
+import androidx.compose.material.icons.filled.Dashboard
 import androidx.compose.material.icons.filled.Colorize
 import androidx.compose.material.icons.filled.Crop
 import androidx.compose.material.icons.filled.Gradient
@@ -97,7 +99,7 @@ import com.tonyvid.core.model.FitMode
 import com.tonyvid.core.model.MediaType
 import com.tonyvid.core.model.Project
 
-private enum class Sheet { SPEED, VOLUME, CANVAS, PHOTO_DURATION, EXPORT, FILTERS, ADJUST, FADE, TEXT, TRANSITION, MOTION, SLIP, MIXER, VOICEOVER, PLACEMENT, CHROMA, MASK, SOUND, LUT }
+private enum class Sheet { SPEED, VOLUME, CANVAS, PHOTO_DURATION, EXPORT, FILTERS, ADJUST, FADE, TEXT, TRANSITION, MOTION, SLIP, MIXER, VOICEOVER, PLACEMENT, CHROMA, MASK, SOUND, LUT, CAPTIONS }
 
 @UnstableApi
 @OptIn(ExperimentalMaterial3Api::class)
@@ -122,6 +124,13 @@ fun EditorScreen(viewModel: EditorViewModel, onBack: () -> Unit) {
     val pickLayer = { layerPicker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageAndVideo)) }
     val lutPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri -> uri?.let(viewModel::importLut) }
     val pickLut = { lutPicker.launch(arrayOf("*/*")) }
+    var fontTarget by remember { mutableStateOf<String?>(null) }
+    val fontPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        val target = fontTarget
+        if (uri != null && target != null) viewModel.importFont(uri, target)
+    }
+    val captionProgress by viewModel.captioning.collectAsStateWithLifecycle()
+    var templateDialog by remember { mutableStateOf(false) }
     // Export progress shows in a notification; ask once, and export either way.
     var pendingExport by remember { mutableStateOf<com.tonyvid.core.model.ExportSettings?>(null) }
     val notificationPermission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) {
@@ -142,7 +151,11 @@ fun EditorScreen(viewModel: EditorViewModel, onBack: () -> Unit) {
     var recordStartUs by remember { mutableStateOf(0L) }
     LaunchedEffect(recording) { if (recording) recordStartUs = positionUs }
     val micPermission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
-        if (granted) sheet = Sheet.VOICEOVER else viewModel.showMessage("Microphone access is needed to record voiceover.")
+        when {
+            !granted -> viewModel.showMessage("Microphone access is needed for voiceover and captions.")
+            sheet == Sheet.CAPTIONS -> viewModel.generateCaptions()
+            else -> sheet = Sheet.VOICEOVER
+        }
     }
     val openVoiceover = {
         val granted = androidx.core.content.ContextCompat.checkSelfPermission(context, android.Manifest.permission.RECORD_AUDIO) ==
@@ -291,10 +304,12 @@ fun EditorScreen(viewModel: EditorViewModel, onBack: () -> Unit) {
                         Tool(Icons.Filled.Layers, "Layer", enabled = !state.importing, onClick = pickLayer)
                         Tool(Icons.Filled.TextFields, "Text", onClick = viewModel::addText)
                         Tool(Icons.Filled.Mic, "Voiceover", onClick = openVoiceover)
+                        Tool(Icons.Filled.ClosedCaption, "Captions", onClick = { sheet = Sheet.CAPTIONS })
                         Tool(Icons.Filled.ContentCut, "Split", onClick = viewModel::split)
                         Tool(Icons.Filled.AspectRatio, "Canvas", onClick = { sheet = Sheet.CANVAS })
                         Tool(Icons.Filled.Equalizer, "Mixer", onClick = { sheet = Sheet.MIXER })
                         Tool(Icons.Filled.BookmarkAdd, "Marker", onClick = viewModel::toggleMarker)
+                        Tool(Icons.Filled.Dashboard, "Save template", onClick = { templateDialog = true })
                     }
                 }
             }
@@ -309,11 +324,31 @@ fun EditorScreen(viewModel: EditorViewModel, onBack: () -> Unit) {
             val section = when (sheet) { Sheet.CHROMA -> LayerSection.CHROMA; Sheet.MASK -> LayerSection.MASK; else -> LayerSection.PLACEMENT }
             LayerSheet(section, layer.overlay, onChange = { viewModel.setLayerStyle(it, commit = false) }, onDone = { viewModel.commitTransient(); sheet = null })
         }
+        Sheet.CAPTIONS -> CaptionsSheet(
+            progress = captionProgress,
+            hasCaptions = project?.texts?.any { it.isCaption } == true,
+            onGenerate = {
+                val granted = androidx.core.content.ContextCompat.checkSelfPermission(context, android.Manifest.permission.RECORD_AUDIO) ==
+                    android.content.pm.PackageManager.PERMISSION_GRANTED
+                if (granted) viewModel.generateCaptions() else micPermission.launch(android.Manifest.permission.RECORD_AUDIO)
+            },
+            onCancel = viewModel::cancelCaptions,
+            onRemove = viewModel::removeCaptions,
+            onExportSrt = viewModel::exportSrt,
+            onDone = { sheet = null },
+        )
         Sheet.SOUND -> (selectedClip ?: selectedAudio ?: selectedLayer)?.let { clip ->
             AudioEffectSheet(clip.audioEffect, onPick = viewModel::setAudioEffect, onDone = { sheet = null })
         }
         Sheet.LUT -> (selectedClip ?: selectedLayer)?.let { clip ->
-            LutSheet(clip.color, onChoose = { pickLut() }, onRemove = viewModel::clearLut, onDone = { sheet = null })
+            LutSheet(
+                clip.color,
+                library = remember(sheet) { viewModel.assets.luts() },
+                onPick = { viewModel.applyLut(it.path, it.name) },
+                onChoose = { pickLut() },
+                onRemove = viewModel::clearLut,
+                onDone = { sheet = null },
+            )
         }
         Sheet.VOLUME -> (selectedClip ?: selectedAudio ?: selectedLayer)?.let { clip ->
             VolumeSheet(clip.volume, onDismiss = { sheet = null }, onApply = { viewModel.setVolume(it); sheet = null })
@@ -366,6 +401,9 @@ fun EditorScreen(viewModel: EditorViewModel, onBack: () -> Unit) {
         Sheet.TEXT -> selectedText?.let { item ->
             TextEditorSheet(
                 item = item,
+                fonts = remember(sheet) { viewModel.assets.fonts() },
+                onImportFont = { fontTarget = item.id; fontPicker.launch(arrayOf("font/*", "application/x-font-ttf", "application/x-font-otf", "application/octet-stream", "*/*")) },
+                onStyleAllCaptions = { style -> viewModel.styleAllCaptions(style); viewModel.showMessage("All captions restyled.") },
                 onChange = { updated -> viewModel.editText(item.id, commit = false) { updated.copy(startUs = it.startUs, durationUs = it.durationUs) } },
                 onDone = { viewModel.commitTransient(); sheet = null },
             )
@@ -391,6 +429,23 @@ fun EditorScreen(viewModel: EditorViewModel, onBack: () -> Unit) {
             )
         }
         null -> Unit
+    }
+
+    if (templateDialog) {
+        var name by remember { mutableStateOf(project?.name.orEmpty() + " template") }
+        androidx.compose.material3.AlertDialog(
+            onDismissRequest = { templateDialog = false },
+            title = { Text("Save as template") },
+            text = {
+                Column {
+                    Text("Keeps the clip slots, looks, transitions, text and music. New projects from it ask you for your own clips.", style = MaterialTheme.typography.bodySmall)
+                    Spacer(Modifier.height(8.dp))
+                    androidx.compose.material3.OutlinedTextField(value = name, onValueChange = { name = it }, singleLine = true)
+                }
+            },
+            confirmButton = { TextButton(onClick = { viewModel.saveAsTemplate(name); templateDialog = false }) { Text("Save") } },
+            dismissButton = { TextButton(onClick = { templateDialog = false }) { Text("Cancel") } },
+        )
     }
 
     ExportProgressDialog(

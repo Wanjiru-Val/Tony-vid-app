@@ -17,9 +17,11 @@ See [docs/SPEC.md](docs/SPEC.md) for the product spec and milestones.
 - **Layers:** photo and sticker layers over the video (position, size, rotation, opacity, mask, chroma key); video picture-in-picture layers (experimental).
 - **Colour:** import .cube LUTs (log-to-normal, film looks) per clip or layer.
 - **Sound clean-up:** voice clarity, background-noise reduction, rumble cut, bass/treble boost, telephone.
+- **Captions:** auto-captions from the video's speech and voiceover using the phone's on-device speech recogniser (offline); edit like any text; restyle all at once; save as .srt.
+- **Reuse:** save a project as a template and start new projects from it with your own clips; imported fonts and LUTs are kept in a library for reuse.
 - **Export:** 720p to 4K, 24–60 fps, H.264 or HEVC (optionally keeping HDR), three quality levels; runs in the background with a progress notification; saved to Gallery › Movies › Video Editor.
 
-Not yet: reverse playback, cross-dissolve and slide transitions (they need two clips on screen at once), blend modes, captions, templates — see the milestones in the spec.
+Not yet: reverse playback, cross-dissolve and slide transitions (they need two clips on screen at once), blend modes, background removal, beat detection, proxy files — see the status section in the spec.
 
 ## Install on the phone
 

@@ -37,6 +37,10 @@ data class TextItem(
     val align: TextAlign = TextAlign.CENTER,
     val animationIn: TextAnimation = TextAnimation.FADE,
     val animationOut: TextAnimation = TextAnimation.FADE,
+    /** A font file imported into app storage; overrides [font] when set. */
+    val fontPath: String? = null,
+    /** Made by auto-captions; captions can be restyled, removed or exported as subtitles together. */
+    val isCaption: Boolean = false,
 ) {
     val endUs: Micros get() = startUs + durationUs
 

@@ -6,6 +6,7 @@ import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import androidx.media3.common.util.UnstableApi
 import com.tonyvid.app.data.ProjectStore
+import com.tonyvid.app.data.AssetStore
 import com.tonyvid.app.engine.ExportManager
 import com.tonyvid.app.engine.FrameGrabber
 import com.tonyvid.app.engine.MediaProbe
@@ -592,25 +593,29 @@ class EditorViewModel(private val app: Application, private val projectId: Strin
         edit { it.setAudioEffect(id, effect) }
     }
 
-    /** Copies a picked .cube file into app storage and applies it to the selected clip. */
+    val assets = AssetStore(app)
+
+    /** Copies a picked .cube file into the LUT library and applies it to the selected clip. */
     fun importLut(uri: Uri) {
-        val clip = _state.value.selectedClip ?: _state.value.selectedLayer ?: return
         viewModelScope.launch {
-            val result = runCatching {
-                withContext(Dispatchers.IO) {
-                    val text = app.contentResolver.openInputStream(uri)!!.use { it.bufferedReader().readText() }
-                    com.tonyvid.app.engine.CubeLut.parse(text) // Validate before saving.
-                    val dir = java.io.File(app.filesDir, "luts").apply { mkdirs() }
-                    val name = probeName(uri) ?: "LUT"
-                    val file = java.io.File(dir, "${UUID.randomUUID()}.cube")
-                    file.writeText(text)
-                    file.absolutePath to name
-                }
-            }
-            result.onSuccess { (path, name) ->
-                setColor(clip.color.copy(lutPath = path, lutName = name), commit = true)
-                showMessage("LUT \"$name\" applied.")
-            }.onFailure { showMessage("That LUT couldn't be read: ${it.message}") }
+            runCatching { assets.import("luts", uri, "cube") { f -> com.tonyvid.app.engine.CubeLut.parse(f.readText()) } }
+                .onSuccess { applyLut(it.path, it.name) }
+                .onFailure { showMessage("That LUT couldn't be read: ${it.message}") }
+        }
+    }
+
+    fun applyLut(path: String, name: String) {
+        val clip = _state.value.selectedClip ?: _state.value.selectedLayer ?: return
+        setColor(clip.color.copy(lutPath = path, lutName = name), commit = true)
+        showMessage("LUT \"$name\" applied.")
+    }
+
+    /** Imports a font file and uses it for the text being edited. */
+    fun importFont(uri: Uri, textId: String) {
+        viewModelScope.launch {
+            runCatching { assets.import("fonts", uri, "ttf") { f -> android.graphics.Typeface.createFromFile(f) } }
+                .onSuccess { a -> editText(textId, commit = true) { it.copy(fontPath = a.path) } }
+                .onFailure { showMessage("That font couldn't be used: ${it.message}") }
         }
     }
 
@@ -619,11 +624,99 @@ class EditorViewModel(private val app: Application, private val projectId: Strin
         setColor(clip.color.copy(lutPath = null, lutName = null), commit = true)
     }
 
-    private fun probeName(uri: Uri): String? = runCatching {
-        app.contentResolver.query(uri, arrayOf(android.provider.OpenableColumns.DISPLAY_NAME), null, null, null)?.use { c ->
-            if (c.moveToFirst()) c.getString(0)?.substringBeforeLast('.') else null
+
+    // endregion
+
+    // region Captions and templates
+
+    private val transcriber = com.tonyvid.app.engine.Transcriber(app)
+    private val _captioning = MutableStateFlow<Float?>(null)
+    /** Progress 0–1 while captions are being generated, else null. */
+    val captioning: StateFlow<Float?> = _captioning.asStateFlow()
+    private var captionJob: Job? = null
+
+    /** Transcribes the video's sound and voiceover into captions, replacing earlier captions. */
+    fun generateCaptions() {
+        val project = current ?: return
+        val starts = project.mainTrack.startTimesUs()
+        val sources = buildList {
+            if (!project.mainTrack.muted) project.mainTrack.clips.forEachIndexed { i, c ->
+                if (c.mediaType == MediaType.VIDEO && c.volume > 0f) add(com.tonyvid.app.engine.SpeechSource(c.mediaUri, c.sourceStartUs, c.sourceEndUs, starts[i], c.speed))
+            }
+            project.audioTracks.filter { it.isVoice && !it.muted }.flatMap { it.clips }.forEach { c ->
+                add(com.tonyvid.app.engine.SpeechSource(c.mediaUri, c.sourceStartUs, c.sourceEndUs, c.startUs, c.speed))
+            }
         }
-    }.getOrNull()
+        if (sources.isEmpty()) {
+            showMessage("There's no video sound or voiceover to caption.")
+            return
+        }
+        captionJob = viewModelScope.launch {
+            _captioning.value = 0f
+            try {
+                val words = transcriber.transcribe(sources) { _captioning.value = it }
+                val captions = com.tonyvid.core.model.Captions.group(
+                    words.map { com.tonyvid.core.model.CaptionWord(it.text, it.timelineUs) }, project.durationUs, ::newId,
+                )
+                if (captions.isEmpty()) showMessage("No speech was recognised.")
+                else {
+                    edit { p -> p.copy(texts = p.texts.filterNot { it.isCaption } + captions) }
+                    showMessage("Added ${captions.size} captions. Tap one to edit it.")
+                }
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                showMessage(e.message ?: "Captions failed.")
+            } finally {
+                _captioning.value = null
+            }
+        }
+    }
+
+    fun cancelCaptions() {
+        captionJob?.cancel()
+        _captioning.value = null
+    }
+
+    fun removeCaptions() = edit("There are no captions.") { p -> if (p.texts.none { it.isCaption }) null else p.copy(texts = p.texts.filterNot { it.isCaption }) }
+
+    /** Gives every caption the look (not the wording or timing) of [style]. */
+    fun styleAllCaptions(style: TextItem) = edit { p ->
+        p.copy(texts = p.texts.map { t ->
+            if (!t.isCaption) t else style.copy(id = t.id, text = t.text, startUs = t.startUs, durationUs = t.durationUs, isCaption = true)
+        })
+    }
+
+    /** Saves the captions as an .srt subtitle file in Downloads. */
+    fun exportSrt() {
+        val project = current ?: return
+        val srt = com.tonyvid.core.model.Captions.toSrt(project.texts)
+        if (srt.isBlank()) {
+            showMessage("There are no captions to export.")
+            return
+        }
+        viewModelScope.launch {
+            runCatching {
+                withContext(Dispatchers.IO) {
+                    val values = android.content.ContentValues().apply {
+                        put(android.provider.MediaStore.Downloads.DISPLAY_NAME, "${project.name.replace(Regex("[^A-Za-z0-9 _-]"), "").ifBlank { "Captions" }}.srt")
+                        put(android.provider.MediaStore.Downloads.MIME_TYPE, "application/x-subrip")
+                    }
+                    val uri = app.contentResolver.insert(android.provider.MediaStore.Downloads.EXTERNAL_CONTENT_URI, values)!!
+                    app.contentResolver.openOutputStream(uri)!!.use { it.write(srt.toByteArray()) }
+                }
+            }.onSuccess { showMessage("Subtitles saved to Downloads.") }
+                .onFailure { showMessage("Couldn't save subtitles: ${it.message}") }
+        }
+    }
+
+    fun saveAsTemplate(name: String) {
+        val project = current ?: return
+        viewModelScope.launch {
+            assets.saveTemplate(project, name.trim().ifBlank { project.name })
+            showMessage("Saved as template. Start a new project from it in the project list.")
+        }
+    }
 
     // endregion
 

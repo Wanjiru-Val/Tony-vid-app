@@ -167,7 +167,14 @@ private val TextColours = listOf(0xFFFFFFFF, 0xFF000000, 0xFFF5C542, 0xFFFF5252,
 
 /** Edits a text item live. Changes show on the preview as you make them. */
 @Composable
-fun TextEditorSheet(item: TextItem, onChange: (TextItem) -> Unit, onDone: () -> Unit) {
+fun TextEditorSheet(
+    item: TextItem,
+    fonts: List<com.tonyvid.app.data.Asset>,
+    onChange: (TextItem) -> Unit,
+    onImportFont: () -> Unit,
+    onStyleAllCaptions: (TextItem) -> Unit,
+    onDone: () -> Unit,
+) {
     var text by remember { mutableStateOf(item) }
     fun update(t: TextItem) {
         text = t
@@ -184,7 +191,9 @@ fun TextEditorSheet(item: TextItem, onChange: (TextItem) -> Unit, onDone: () -> 
         Spacer(Modifier.height(12.dp))
         Label("Font")
         FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            TextFont.entries.forEach { f -> FilterChip(text.font == f, { update(text.copy(font = f)) }, { Text(f.label) }) }
+            TextFont.entries.forEach { f -> FilterChip(text.fontPath == null && text.font == f, { update(text.copy(font = f, fontPath = null)) }, { Text(f.label) }) }
+            fonts.forEach { a -> FilterChip(text.fontPath == a.path, { update(text.copy(fontPath = a.path)) }, { Text(a.name) }) }
+            FilterChip(false, onImportFont, { Text("Import font…") })
         }
         Label("Size")
         Slider(value = text.size, onValueChange = { update(text.copy(size = it)) }, valueRange = 0.03f..0.2f)
@@ -214,6 +223,10 @@ fun TextEditorSheet(item: TextItem, onChange: (TextItem) -> Unit, onDone: () -> 
         Label("Animation in")
         FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             TextAnimation.entries.forEach { a -> FilterChip(text.animationIn == a, { update(text.copy(animationIn = a)) }, { Text(a.label) }) }
+        }
+        if (text.isCaption) {
+            Spacer(Modifier.height(8.dp))
+            OutlinedButton(onClick = { onStyleAllCaptions(text) }, modifier = Modifier.fillMaxWidth()) { Text("Use this style for all captions") }
         }
         Label("Animation out")
         FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {

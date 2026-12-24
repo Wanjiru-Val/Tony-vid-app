@@ -37,6 +37,8 @@ class TextStore(items: List<TextItem>) {
     operator fun get(id: String): TextItem? = byId[id]
 }
 
+private val fontCache = HashMap<String, Typeface>()
+
 /** Draws text items to bitmaps sized for an output whose shorter side is [shortSidePx]. */
 class TextRenderer(private val shortSidePx: Int) {
 
@@ -54,7 +56,7 @@ class TextRenderer(private val shortSidePx: Int) {
         val paint = TextPaint(Paint.ANTI_ALIAS_FLAG).apply {
             this.textSize = textSize
             color = item.colorArgb.toInt()
-            typeface = typefaceFor(item.font)
+            typeface = item.fontPath?.let { customTypeface(it) } ?: typefaceFor(item.font)
         }
         val content = text.ifEmpty { " " }
         val maxWidth = (shortSidePx * 1.6f).toInt()
@@ -97,6 +99,10 @@ class TextRenderer(private val shortSidePx: Int) {
         }
         layout.draw(canvas)
         return bitmap
+    }
+
+    private fun customTypeface(path: String): Typeface? = synchronized(fontCache) {
+        fontCache.getOrPut(path) { runCatching { Typeface.createFromFile(path) }.getOrNull() ?: return null }
     }
 
     private fun typefaceFor(font: TextFont): Typeface = when (font) {
