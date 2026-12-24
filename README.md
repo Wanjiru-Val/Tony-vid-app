@@ -4,6 +4,18 @@ A personal Android video editor combining the best features of leading mobile ed
 
 See [docs/SPEC.md](docs/SPEC.md) for the product spec and milestones.
 
+## What it does so far
+
+- **Projects:** library with rename, duplicate, delete; auto-save; undo/redo.
+- **Editing:** import videos and photos; split, trim (drag the clip edges), reorder, duplicate, delete; speed 0.25x–4x; photo duration; freeze frame; save a still to the Gallery.
+- **Canvas:** 16:9, 9:16, 1:1, 4:5, 21:9; fit or fill per clip; blurred or coloured background.
+- **Look:** 10 filters with strength; exposure, contrast, saturation, temperature, tint, highlights, shadows, vignette, sharpen; apply to all clips.
+- **Text:** titles with fonts, size, colour, outline/shadow/box, alignment, position (drag on the preview), and in/out animations (fade, slide, pop, typewriter).
+- **Audio:** add music or sound files on their own tracks; move, trim, split, volume, fade in/out; extract a clip's sound to its own track; per-clip volume and mute.
+- **Export:** 720p to 4K, 24–60 fps, H.264 or HEVC, three quality levels; runs in the background with a progress notification; saved to Gallery › Movies › Video Editor.
+
+Not yet: reverse playback, HDR export, keyframes, transitions, voiceover, LUTs, chroma key, captions — see the milestones in the spec.
+
 ## Install on the phone
 
 1. On the phone, open the repository's **Releases** page and download `video-editor-latest.apk` from **Latest build**.

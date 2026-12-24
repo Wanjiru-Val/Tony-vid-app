@@ -38,6 +38,8 @@ class PreviewController(context: Context, private val scope: CoroutineScope) {
 
     private var hasComposition = false
     private var durationUs = 0L
+    private var lastProject: Project? = null
+    private val textStore = TextStore(emptyList())
     private var ticker: Job? = null
 
     init {
@@ -59,8 +61,16 @@ class PreviewController(context: Context, private val scope: CoroutineScope) {
 
     /** Loads the project, keeping the current position. */
     fun setProject(project: Project) {
+        val last = lastProject
+        lastProject = project
+        textStore.set(project.texts)
+        // Text-only edits (wording, style, position) update the overlays in place.
+        if (hasComposition && last != null && onlyTextContentChanged(last, project)) {
+            if (!player.isPlaying) player.experimentalRedrawLastFrame()
+            return
+        }
         val size = outputSize(project.canvas.aspectRatio, PREVIEW_SHORT_SIDE)
-        val composition = CompositionFactory.build(project, size, PREVIEW_FRAME_RATE)
+        val composition = CompositionFactory.build(project, size, PREVIEW_FRAME_RATE, textStore)
         durationUs = project.durationUs
         if (composition == null) {
             player.pause()
@@ -77,6 +87,11 @@ class PreviewController(context: Context, private val scope: CoroutineScope) {
         hasComposition = true
         _positionUs.value = startUs
     }
+
+    private fun onlyTextContentChanged(a: Project, b: Project): Boolean =
+        a.texts.map { it.id } == b.texts.map { it.id } &&
+            a.copy(texts = emptyList(), exportSettings = b.exportSettings, updatedAtMs = 0, name = "") ==
+            b.copy(texts = emptyList(), updatedAtMs = 0, name = "")
 
     fun togglePlay() {
         if (!hasComposition) return

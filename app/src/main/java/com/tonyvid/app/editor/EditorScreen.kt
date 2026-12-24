@@ -26,6 +26,15 @@ import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.Redo
 import androidx.compose.material.icons.automirrored.filled.Undo
 import androidx.compose.material.icons.filled.AddPhotoAlternate
+import androidx.compose.material.icons.filled.AutoAwesome
+import androidx.compose.material.icons.filled.Edit
+import androidx.compose.material.icons.filled.GraphicEq
+import androidx.compose.material.icons.filled.LibraryMusic
+import androidx.compose.material.icons.filled.MusicNote
+import androidx.compose.material.icons.filled.PauseCircle
+import androidx.compose.material.icons.filled.PhotoCamera
+import androidx.compose.material.icons.filled.TextFields
+import androidx.compose.material.icons.filled.Tune
 import androidx.compose.material.icons.filled.AspectRatio
 import androidx.compose.material.icons.filled.ChevronLeft
 import androidx.compose.material.icons.filled.ChevronRight
@@ -60,6 +69,9 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.style.TextAlign
@@ -72,7 +84,7 @@ import com.tonyvid.core.model.FitMode
 import com.tonyvid.core.model.MediaType
 import com.tonyvid.core.model.Project
 
-private enum class Sheet { SPEED, VOLUME, CANVAS, PHOTO_DURATION, EXPORT }
+private enum class Sheet { SPEED, VOLUME, CANVAS, PHOTO_DURATION, EXPORT, FILTERS, ADJUST, FADE, TEXT }
 
 @UnstableApi
 @OptIn(ExperimentalMaterial3Api::class)
@@ -89,6 +101,32 @@ fun EditorScreen(viewModel: EditorViewModel, onBack: () -> Unit) {
         viewModel.addMedia(uris)
     }
     val pickMedia = { picker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageAndVideo)) }
+    val audioPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenMultipleDocuments()) { uris ->
+        viewModel.addAudio(uris)
+    }
+    val pickAudio = { audioPicker.launch(arrayOf("audio/*")) }
+    // Export progress shows in a notification; ask once, and export either way.
+    var pendingExport by remember { mutableStateOf<com.tonyvid.core.model.ExportSettings?>(null) }
+    val notificationPermission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) {
+        pendingExport?.let(viewModel::export)
+        pendingExport = null
+    }
+    val context = androidx.compose.ui.platform.LocalContext.current
+    val startExport = { settings: com.tonyvid.core.model.ExportSettings ->
+        val granted = androidx.core.content.ContextCompat.checkSelfPermission(context, android.Manifest.permission.POST_NOTIFICATIONS) ==
+            android.content.pm.PackageManager.PERMISSION_GRANTED
+        if (granted) viewModel.export(settings) else {
+            pendingExport = settings
+            notificationPermission.launch(android.Manifest.permission.POST_NOTIFICATIONS)
+        }
+    }
+
+    LaunchedEffect(state.editTextId) {
+        if (state.editTextId != null) {
+            sheet = Sheet.TEXT
+            viewModel.textEditorOpened()
+        }
+    }
 
     LaunchedEffect(state.message) {
         state.message?.let {
@@ -98,7 +136,9 @@ fun EditorScreen(viewModel: EditorViewModel, onBack: () -> Unit) {
     }
 
     val project = state.project
-    val selectedClip = project?.mainTrack?.clips?.firstOrNull { it.id == state.selectedClipId }
+    val selectedClip = state.selectedClip
+    val selectedAudio = state.selectedAudio
+    val selectedText = state.selectedText
 
     Scaffold(
         topBar = {
@@ -131,6 +171,8 @@ fun EditorScreen(viewModel: EditorViewModel, onBack: () -> Unit) {
                 hasClips = project.mainTrack.clips.isNotEmpty(),
                 error = playbackError,
                 onAddMedia = pickMedia,
+                positionUs = positionUs,
+                selectedText = selectedText,
                 modifier = Modifier.weight(1f).fillMaxWidth(),
             )
             Transport(
@@ -141,7 +183,7 @@ fun EditorScreen(viewModel: EditorViewModel, onBack: () -> Unit) {
             )
             Timeline(
                 project = project,
-                selectedClipId = state.selectedClipId,
+                selection = state.selection,
                 positionUs = positionUs,
                 thumbnails = viewModel.thumbnails,
                 onSeek = viewModel.preview::seekTo,
@@ -149,26 +191,58 @@ fun EditorScreen(viewModel: EditorViewModel, onBack: () -> Unit) {
                     if (scrubbing) viewModel.preview.pause()
                     viewModel.preview.setScrubbing(scrubbing)
                 },
-                onSelect = viewModel::select,
+                onSelect = { sel -> if (sel == null) viewModel.clearSelection() else viewModel.select(sel.kind, sel.id) },
                 onTrim = viewModel::trimTransient,
-                onTrimEnd = viewModel::commitTransient,
-                modifier = Modifier.fillMaxWidth().height(110.dp).background(MaterialTheme.colorScheme.surfaceContainerLowest),
+                onMoveAudio = viewModel::moveAudioTransient,
+                onTrimAudio = viewModel::trimAudioTransient,
+                onMoveText = viewModel::moveTextTransient,
+                onTrimText = viewModel::trimTextTransient,
+                onGestureEnd = viewModel::commitTransient,
+                modifier = Modifier.fillMaxWidth().height(170.dp).background(MaterialTheme.colorScheme.surfaceContainerLowest),
             )
-            Toolbar(
-                selectedClip = selectedClip,
-                importing = state.importing,
-                onAddMedia = pickMedia,
-                onSplit = viewModel::split,
-                onCanvas = { sheet = Sheet.CANVAS },
-                onSpeed = { sheet = Sheet.SPEED },
-                onVolume = { sheet = Sheet.VOLUME },
-                onPhotoDuration = { sheet = Sheet.PHOTO_DURATION },
-                onToggleFit = { clip -> viewModel.setFit(if (clip.fit == FitMode.FIT) FitMode.FILL else FitMode.FIT) },
-                onDuplicate = viewModel::duplicateSelected,
-                onDelete = viewModel::deleteSelected,
-                onMoveLeft = { viewModel.moveSelected(-1) },
-                onMoveRight = { viewModel.moveSelected(1) },
-            )
+            Toolbar {
+                when {
+                    selectedClip != null -> {
+                        Tool(Icons.Filled.ContentCut, "Split", onClick = viewModel::split)
+                        Tool(Icons.Filled.AutoAwesome, "Filters", onClick = { sheet = Sheet.FILTERS })
+                        Tool(Icons.Filled.Tune, "Adjust", onClick = { sheet = Sheet.ADJUST })
+                        if (selectedClip.mediaType == MediaType.IMAGE) {
+                            Tool(Icons.Filled.Timer, "Duration", onClick = { sheet = Sheet.PHOTO_DURATION })
+                        } else {
+                            Tool(Icons.Filled.Speed, "Speed", onClick = { sheet = Sheet.SPEED })
+                            Tool(Icons.AutoMirrored.Filled.VolumeUp, "Volume", onClick = { sheet = Sheet.VOLUME })
+                            Tool(Icons.Filled.MusicNote, "Extract sound", onClick = viewModel::detachAudio)
+                            Tool(Icons.Filled.PauseCircle, "Freeze", onClick = viewModel::freezeFrame)
+                            Tool(Icons.Filled.PhotoCamera, "Save still", onClick = viewModel::saveStill)
+                        }
+                        Tool(Icons.Filled.CropFree, if (selectedClip.fit == FitMode.FIT) "Fill" else "Fit", onClick = {
+                            viewModel.setFit(if (selectedClip.fit == FitMode.FIT) FitMode.FILL else FitMode.FIT)
+                        })
+                        Tool(Icons.Filled.ContentCopy, "Duplicate", onClick = viewModel::duplicateSelected)
+                        Tool(Icons.Filled.ChevronLeft, "Move left", onClick = { viewModel.moveSelected(-1) })
+                        Tool(Icons.Filled.ChevronRight, "Move right", onClick = { viewModel.moveSelected(1) })
+                        Tool(Icons.Filled.Delete, "Delete", onClick = viewModel::deleteSelected)
+                    }
+                    selectedAudio != null -> {
+                        Tool(Icons.Filled.ContentCut, "Split", onClick = viewModel::split)
+                        Tool(Icons.AutoMirrored.Filled.VolumeUp, "Volume", onClick = { sheet = Sheet.VOLUME })
+                        Tool(Icons.Filled.GraphicEq, "Fade", onClick = { sheet = Sheet.FADE })
+                        Tool(Icons.Filled.Delete, "Delete", onClick = viewModel::deleteSelected)
+                    }
+                    selectedText != null -> {
+                        Tool(Icons.Filled.Edit, "Edit", onClick = { sheet = Sheet.TEXT })
+                        Tool(Icons.Filled.ContentCopy, "Duplicate", onClick = viewModel::duplicateSelected)
+                        Tool(Icons.Filled.Delete, "Delete", onClick = viewModel::deleteSelected)
+                    }
+                    else -> {
+                        Tool(Icons.Filled.AddPhotoAlternate, if (state.importing) "Adding…" else "Media", enabled = !state.importing, onClick = pickMedia)
+                        Tool(Icons.Filled.LibraryMusic, "Audio", enabled = !state.importing, onClick = pickAudio)
+                        Tool(Icons.Filled.TextFields, "Text", onClick = viewModel::addText)
+                        Tool(Icons.Filled.ContentCut, "Split", onClick = viewModel::split)
+                        Tool(Icons.Filled.AspectRatio, "Canvas", onClick = { sheet = Sheet.CANVAS })
+                    }
+                }
+            }
         }
     }
 
@@ -176,8 +250,34 @@ fun EditorScreen(viewModel: EditorViewModel, onBack: () -> Unit) {
         Sheet.SPEED -> selectedClip?.let { clip ->
             SpeedSheet(clip.speed, onDismiss = { sheet = null }, onApply = { viewModel.setSpeed(it); sheet = null })
         }
-        Sheet.VOLUME -> selectedClip?.let { clip ->
+        Sheet.VOLUME -> (selectedClip ?: selectedAudio)?.let { clip ->
             VolumeSheet(clip.volume, onDismiss = { sheet = null }, onApply = { viewModel.setVolume(it); sheet = null })
+        }
+        Sheet.FILTERS -> selectedClip?.let { clip ->
+            FilterSheet(
+                initial = clip.color,
+                onChange = { viewModel.setColor(it, commit = false) },
+                onApplyToAll = { viewModel.setColor(it, commit = true, applyToAll = true); viewModel.showMessage("Applied to all clips.") },
+                onDone = { viewModel.commitTransient(); sheet = null },
+            )
+        }
+        Sheet.ADJUST -> selectedClip?.let { clip ->
+            AdjustSheet(
+                initial = clip.color,
+                onChange = { viewModel.setColor(it, commit = false) },
+                onApplyToAll = { viewModel.setColor(it, commit = true, applyToAll = true); viewModel.showMessage("Applied to all clips.") },
+                onDone = { viewModel.commitTransient(); sheet = null },
+            )
+        }
+        Sheet.FADE -> selectedAudio?.let { clip ->
+            FadeSheet(clip.fadeInUs, clip.fadeOutUs, clip.durationUs, onDismiss = { sheet = null }, onApply = { i, o -> viewModel.setAudioFades(i, o); sheet = null })
+        }
+        Sheet.TEXT -> selectedText?.let { item ->
+            TextEditorSheet(
+                item = item,
+                onChange = { updated -> viewModel.editText(item.id, commit = false) { updated.copy(startUs = it.startUs, durationUs = it.durationUs) } },
+                onDone = { viewModel.commitTransient(); sheet = null },
+            )
         }
         Sheet.PHOTO_DURATION -> selectedClip?.let { clip ->
             PhotoDurationSheet(clip.durationUs, onDismiss = { sheet = null }, onApply = { viewModel.setPhotoDuration(it); sheet = null })
@@ -196,7 +296,7 @@ fun EditorScreen(viewModel: EditorViewModel, onBack: () -> Unit) {
                 aspectRatio = p.canvas.aspectRatio,
                 durationUs = p.durationUs,
                 onDismiss = { sheet = null },
-                onExport = { viewModel.export(it); sheet = null },
+                onExport = { startExport(it); sheet = null },
             )
         }
         null -> Unit
@@ -217,6 +317,8 @@ private fun Preview(
     hasClips: Boolean,
     error: String?,
     onAddMedia: () -> Unit,
+    positionUs: Long,
+    selectedText: com.tonyvid.core.model.TextItem?,
     modifier: Modifier,
 ) {
     val aspect = project.canvas.aspectRatio.let { it.width.toFloat() / it.height }
@@ -227,6 +329,15 @@ private fun Preview(
         Box(boxModifier.background(Color.Black), contentAlignment = Alignment.Center) {
             if (hasClips) {
                 PlayerSurface(player = viewModel.preview.player, modifier = Modifier.fillMaxSize())
+                TextTouchLayer(
+                    project = project,
+                    positionUs = positionUs,
+                    selectedText = selectedText,
+                    onSelect = { viewModel.select(SelectionKind.TEXT, it) },
+                    onClear = viewModel::clearSelection,
+                    onDrag = { id, dx, dy -> viewModel.editText(id, commit = false) { t -> t.copy(x = (t.x + dx).coerceIn(0f, 1f), y = (t.y + dy).coerceIn(0f, 1f)) } },
+                    onDragEnd = viewModel::commitTransient,
+                )
             } else {
                 Column(horizontalAlignment = Alignment.CenterHorizontally) {
                     Text("Add videos or photos to start", color = Color.White, textAlign = TextAlign.Center)
@@ -266,21 +377,7 @@ private fun Transport(positionUs: Long, durationUs: Long, isPlaying: Boolean, on
 }
 
 @Composable
-private fun Toolbar(
-    selectedClip: Clip?,
-    importing: Boolean,
-    onAddMedia: () -> Unit,
-    onSplit: () -> Unit,
-    onCanvas: () -> Unit,
-    onSpeed: () -> Unit,
-    onVolume: () -> Unit,
-    onPhotoDuration: () -> Unit,
-    onToggleFit: (Clip) -> Unit,
-    onDuplicate: () -> Unit,
-    onDelete: () -> Unit,
-    onMoveLeft: () -> Unit,
-    onMoveRight: () -> Unit,
-) {
+private fun Toolbar(content: @Composable () -> Unit) {
     Surface(tonalElevation = 2.dp) {
         Row(
             Modifier
@@ -289,26 +386,7 @@ private fun Toolbar(
                 .horizontalScroll(rememberScrollState())
                 .padding(horizontal = 8.dp, vertical = 6.dp),
             horizontalArrangement = Arrangement.spacedBy(4.dp),
-        ) {
-            if (selectedClip == null) {
-                Tool(Icons.Filled.AddPhotoAlternate, if (importing) "Adding…" else "Add", enabled = !importing, onClick = onAddMedia)
-                Tool(Icons.Filled.ContentCut, "Split", onClick = onSplit)
-                Tool(Icons.Filled.AspectRatio, "Canvas", onClick = onCanvas)
-            } else {
-                Tool(Icons.Filled.ContentCut, "Split", onClick = onSplit)
-                if (selectedClip.mediaType == MediaType.IMAGE) {
-                    Tool(Icons.Filled.Timer, "Duration", onClick = onPhotoDuration)
-                } else {
-                    Tool(Icons.Filled.Speed, "Speed", onClick = onSpeed)
-                    Tool(Icons.AutoMirrored.Filled.VolumeUp, "Volume", onClick = onVolume)
-                }
-                Tool(Icons.Filled.CropFree, if (selectedClip.fit == FitMode.FIT) "Fill" else "Fit", onClick = { onToggleFit(selectedClip) })
-                Tool(Icons.Filled.ContentCopy, "Duplicate", onClick = onDuplicate)
-                Tool(Icons.Filled.ChevronLeft, "Move left", onClick = onMoveLeft)
-                Tool(Icons.Filled.ChevronRight, "Move right", onClick = onMoveRight)
-                Tool(Icons.Filled.Delete, "Delete", onClick = onDelete)
-            }
-        }
+        ) { content() }
     }
 }
 
@@ -333,3 +411,66 @@ fun shareIntent(uri: android.net.Uri, view: Boolean): Intent =
             "Share video",
         )
     }
+
+/**
+ * Sits over the preview: tap a title to select it, drag to move the selected title. Draws a
+ * frame around the selected title while it's on screen.
+ */
+@Composable
+private fun TextTouchLayer(
+    project: Project,
+    positionUs: Long,
+    selectedText: com.tonyvid.core.model.TextItem?,
+    onSelect: (String) -> Unit,
+    onClear: () -> Unit,
+    onDrag: (id: String, dx: Float, dy: Float) -> Unit,
+    onDragEnd: () -> Unit,
+) {
+    BoxWithConstraints(Modifier.fillMaxSize()) {
+        val w = constraints.maxWidth.toFloat()
+        val h = constraints.maxHeight.toFloat()
+        val renderer = remember(w, h) { com.tonyvid.app.engine.TextRenderer(minOf(w, h).toInt().coerceAtLeast(1)) }
+        val visible = project.texts.filter { it.isVisibleAt(positionUs) }
+        fun bounds(t: com.tonyvid.core.model.TextItem): androidx.compose.ui.geometry.Rect {
+            val bmp = renderer.render(t)
+            val cx = t.x * w
+            val cy = t.y * h
+            return androidx.compose.ui.geometry.Rect(cx - bmp.width / 2f, cy - bmp.height / 2f, cx + bmp.width / 2f, cy + bmp.height / 2f)
+        }
+        val latestVisible by androidx.compose.runtime.rememberUpdatedState(visible)
+        val latestSelected by androidx.compose.runtime.rememberUpdatedState(selectedText)
+        Box(
+            Modifier
+                .fillMaxSize()
+                .pointerInput(Unit) {
+                    detectTapGestures { pos ->
+                        val hit = latestVisible.lastOrNull { bounds(it).contains(pos) }
+                        if (hit != null) onSelect(hit.id) else if (latestSelected != null) onClear()
+                    }
+                }
+                .pointerInput(Unit) {
+                    detectDragGestures(onDragEnd = onDragEnd, onDragCancel = onDragEnd) { change, amount ->
+                        val sel = latestSelected ?: return@detectDragGestures
+                        change.consume()
+                        onDrag(sel.id, amount.x / w, amount.y / h)
+                    }
+                },
+        ) {
+            val sel = selectedText?.takeIf { s -> visible.any { it.id == s.id } }
+            if (sel != null) {
+                val r = bounds(sel)
+                androidx.compose.foundation.Canvas(Modifier.fillMaxSize()) {
+                    drawRect(
+                        color = Color.White,
+                        topLeft = r.topLeft,
+                        size = r.size,
+                        style = androidx.compose.ui.graphics.drawscope.Stroke(
+                            width = 2.dp.toPx(),
+                            pathEffect = androidx.compose.ui.graphics.PathEffect.dashPathEffect(floatArrayOf(12f, 8f)),
+                        ),
+                    )
+                }
+            }
+        }
+    }
+}

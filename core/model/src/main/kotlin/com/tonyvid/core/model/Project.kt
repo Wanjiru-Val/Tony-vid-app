@@ -16,9 +16,13 @@ data class Project(
     val canvas: Canvas = Canvas(),
     val exportSettings: ExportSettings = ExportSettings(),
     val tracks: List<Track> = listOf(Track(id = MAIN_TRACK_ID, kind = TrackKind.MAIN)),
+    val texts: List<TextItem> = emptyList(),
     val schemaVersion: Int = SCHEMA_VERSION,
 ) {
     val mainTrack: Track get() = tracks.first { it.kind == TrackKind.MAIN }
+
+    /** Music, sound and voice tracks. Clips on these are positioned by [Clip.startUs]. */
+    val audioTracks: List<Track> get() = tracks.filter { it.kind == TrackKind.AUDIO }
 
     /** Length of the edit, set by the main track. */
     val durationUs: Micros get() = mainTrack.durationUs
@@ -94,6 +98,13 @@ data class Clip(
     val volume: Float = 1f,
     val reversed: Boolean = false,
     val fit: FitMode = FitMode.FIT,
+    /** Timeline start. Used on positioned tracks (audio); ignored on the main track, where clips play back to back. */
+    val startUs: Micros = 0L,
+    val fadeInUs: Micros = 0L,
+    val fadeOutUs: Micros = 0L,
+    val color: ColorGrade = ColorGrade(),
+    /** Display name, e.g. a music file's title. */
+    val name: String? = null,
 ) {
     init {
         require(sourceStartUs >= 0) { "sourceStartUs must be >= 0" }
@@ -107,6 +118,9 @@ data class Clip(
 
     /** Length the clip occupies on the timeline after speed is applied. */
     val durationUs: Micros get() = (sourceLengthUs / speed.toDouble()).toLong()
+
+    /** Timeline end, for clips on positioned tracks. */
+    val endUs: Micros get() = startUs + durationUs
 
     companion object {
         const val MIN_SPEED = 0.25f

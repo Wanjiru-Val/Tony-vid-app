@@ -6,28 +6,48 @@ import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import androidx.media3.common.util.UnstableApi
 import com.tonyvid.app.data.ProjectStore
+import com.tonyvid.app.engine.ExportManager
+import com.tonyvid.app.engine.FrameGrabber
 import com.tonyvid.app.engine.MediaProbe
 import com.tonyvid.app.engine.PreviewController
 import com.tonyvid.app.engine.ThumbnailLoader
-import com.tonyvid.app.engine.VideoExporter
 import com.tonyvid.core.model.AspectRatio
 import com.tonyvid.core.model.CanvasBackground
+import com.tonyvid.core.model.Clip
+import com.tonyvid.core.model.ColorGrade
 import com.tonyvid.core.model.EditHistory
 import com.tonyvid.core.model.ExportSettings
 import com.tonyvid.core.model.FitMode
+import com.tonyvid.core.model.MediaType
 import com.tonyvid.core.model.Micros
 import com.tonyvid.core.model.Project
+import com.tonyvid.core.model.TextItem
+import com.tonyvid.core.model.addAudioClip
 import com.tonyvid.core.model.addClips
+import com.tonyvid.core.model.addText
 import com.tonyvid.core.model.clipAt
+import com.tonyvid.core.model.detachAudio
 import com.tonyvid.core.model.duplicateClip
+import com.tonyvid.core.model.duplicateText
+import com.tonyvid.core.model.editText
+import com.tonyvid.core.model.findAudioClip
+import com.tonyvid.core.model.moveAudioClip
 import com.tonyvid.core.model.moveClip
+import com.tonyvid.core.model.moveText
+import com.tonyvid.core.model.removeAudioClip
 import com.tonyvid.core.model.removeClip
+import com.tonyvid.core.model.removeText
+import com.tonyvid.core.model.setAudioFades
+import com.tonyvid.core.model.setAudioVolume
 import com.tonyvid.core.model.setClipDuration
 import com.tonyvid.core.model.setClipFit
 import com.tonyvid.core.model.setClipSpeed
 import com.tonyvid.core.model.setClipVolume
 import com.tonyvid.core.model.splitAt
+import com.tonyvid.core.model.splitAudioAt
+import com.tonyvid.core.model.trimAudioClip
 import com.tonyvid.core.model.trimClip
+import com.tonyvid.core.model.trimText
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -48,22 +68,32 @@ sealed interface ExportState {
     data class Failed(val message: String) : ExportState
 }
 
+enum class SelectionKind { MAIN, AUDIO, TEXT }
+
+data class Selection(val kind: SelectionKind, val id: String)
+
 data class EditorUiState(
     val project: Project? = null,
     val canUndo: Boolean = false,
     val canRedo: Boolean = false,
-    val selectedClipId: String? = null,
+    val selection: Selection? = null,
     val message: String? = null,
     val export: ExportState = ExportState.Idle,
     val importing: Boolean = false,
-)
+    /** A text item that was just added, so the screen can open its editor. */
+    val editTextId: String? = null,
+) {
+    val selectedClip: Clip? get() = selection?.takeIf { it.kind == SelectionKind.MAIN }?.let { s -> project?.mainTrack?.clips?.firstOrNull { it.id == s.id } }
+    val selectedAudio: Clip? get() = selection?.takeIf { it.kind == SelectionKind.AUDIO }?.let { s -> project?.findAudioClip(s.id) }
+    val selectedText: TextItem? get() = selection?.takeIf { it.kind == SelectionKind.TEXT }?.let { s -> project?.texts?.firstOrNull { it.id == s.id } }
+}
 
 @UnstableApi
-class EditorViewModel(app: Application, private val projectId: String) : AndroidViewModel(app) {
+class EditorViewModel(private val app: Application, private val projectId: String) : AndroidViewModel(app) {
 
     private val store = ProjectStore(app.filesDir)
     private val probe = MediaProbe(app)
-    private val exporter = VideoExporter(app)
+    private val frames = FrameGrabber(app)
     val thumbnails = ThumbnailLoader(app)
     val preview = PreviewController(app, viewModelScope)
 
@@ -74,7 +104,6 @@ class EditorViewModel(app: Application, private val projectId: String) : Android
 
     private var saveJob: Job? = null
     private var previewJob: Job? = null
-    private var exportJob: Job? = null
 
     init {
         viewModelScope.launch {
@@ -87,6 +116,17 @@ class EditorViewModel(app: Application, private val projectId: String) : Android
             publish(project)
             preview.setProject(project)
         }
+        viewModelScope.launch {
+            ExportManager.state.collect { s ->
+                val mapped = when (s) {
+                    is ExportManager.State.Running -> if (s.projectId == projectId) ExportState.Running(s.progress) else ExportState.Idle
+                    is ExportManager.State.Done -> if (s.projectId == projectId) ExportState.Done(s.uri) else ExportState.Idle
+                    is ExportManager.State.Failed -> if (s.projectId == projectId) ExportState.Failed(s.message) else ExportState.Idle
+                    ExportManager.State.Idle -> ExportState.Idle
+                }
+                _state.update { it.copy(export = mapped) }
+            }
+        }
     }
 
     // region Edit plumbing
@@ -94,14 +134,15 @@ class EditorViewModel(app: Application, private val projectId: String) : Android
     private val current: Project? get() = _state.value.project
 
     /** Applies an edit as one undo step. [failure] is shown if the edit isn't possible. */
-    private fun edit(failure: String? = null, transform: (Project) -> Project?) {
-        val project = current ?: return
+    private fun edit(failure: String? = null, transform: (Project) -> Project?): Boolean {
+        val project = current ?: return false
         val updated = transform(project)
         if (updated == null) {
             failure?.let { showMessage(it) }
-            return
+            return false
         }
         commit(updated)
+        return true
     }
 
     private fun commit(project: Project) {
@@ -112,26 +153,29 @@ class EditorViewModel(app: Application, private val projectId: String) : Android
     }
 
     /** Shows a change while a gesture is in progress, without adding an undo step. */
-    fun updateTransient(transform: (Project) -> Project?) {
+    private fun updateTransient(livePreview: Boolean = false, transform: (Project) -> Project?) {
         val project = current ?: return
         val updated = transform(project) ?: return
         _state.update { it.copy(project = updated) }
+        if (livePreview) preview.setProject(updated)
     }
 
     /** Ends a gesture: the shown project becomes one undo step. */
     fun commitTransient() {
-        current?.let { commit(it) }
+        current?.let { if (it != history?.present) commit(it) }
     }
 
     private fun publish(project: Project) {
         val h = history
         _state.update { s ->
-            s.copy(
-                project = project,
-                canUndo = h?.canUndo == true,
-                canRedo = h?.canRedo == true,
-                selectedClipId = s.selectedClipId?.takeIf { id -> project.mainTrack.clips.any { it.id == id } },
-            )
+            val sel = s.selection?.takeIf { sel ->
+                when (sel.kind) {
+                    SelectionKind.MAIN -> project.mainTrack.clips.any { it.id == sel.id }
+                    SelectionKind.AUDIO -> project.findAudioClip(sel.id) != null
+                    SelectionKind.TEXT -> project.texts.any { it.id == sel.id }
+                }
+            }
+            s.copy(project = project, canUndo = h?.canUndo == true, canRedo = h?.canRedo == true, selection = sel)
         }
     }
 
@@ -166,13 +210,23 @@ class EditorViewModel(app: Application, private val projectId: String) : Android
 
     fun clearMessage() = _state.update { it.copy(message = null) }
 
+    private fun newId() = UUID.randomUUID().toString()
+
+    private val playheadUs: Micros get() = preview.positionUs.value
+
     // endregion
 
-    // region Clip operations
+    // region Selection
 
-    fun select(clipId: String?) = _state.update { it.copy(selectedClipId = clipId) }
+    fun select(kind: SelectionKind, id: String) = _state.update { it.copy(selection = Selection(kind, id)) }
 
-    private val selectedId: String? get() = _state.value.selectedClipId
+    fun clearSelection() = _state.update { it.copy(selection = null) }
+
+    private fun selectedId(kind: SelectionKind): String? = _state.value.selection?.takeIf { it.kind == kind }?.id
+
+    // endregion
+
+    // region Main track
 
     fun addMedia(uris: List<Uri>) {
         if (uris.isEmpty()) return
@@ -183,38 +237,50 @@ class EditorViewModel(app: Application, private val projectId: String) : Android
             if (failed > 0) showMessage("$failed file(s) could not be added.")
             if (clips.isEmpty()) return@launch
             edit { project -> project.addClips(clips, insertIndex(project)) }
-            select(clips.first().id)
+            select(SelectionKind.MAIN, clips.first().id)
         }
     }
 
     /** New clips go after the selected clip, or at the clip edge nearest the playhead. */
     private fun insertIndex(project: Project): Int {
         val clips = project.mainTrack.clips
-        selectedId?.let { id -> clips.indexOfFirst { it.id == id }.takeIf { it >= 0 }?.let { return it + 1 } }
-        val pos = project.clipAt(preview.positionUs.value) ?: return clips.size
+        selectedId(SelectionKind.MAIN)?.let { id -> clips.indexOfFirst { it.id == id }.takeIf { it >= 0 }?.let { return it + 1 } }
+        val pos = project.clipAt(playheadUs) ?: return clips.size
         return if (pos.offsetUs > pos.clip.durationUs / 2) pos.index + 1 else pos.index
     }
 
+    /** Splits the selected audio clip, or the video clip under the playhead. */
     fun split() {
-        val newId = UUID.randomUUID().toString()
-        edit("Move the playhead inside a clip, away from its edges, to split.") { it.splitAt(preview.positionUs.value, newId) }
+        val audioId = selectedId(SelectionKind.AUDIO)
+        if (audioId != null) {
+            edit("Move the playhead inside the audio clip, away from its edges, to split.") { it.splitAudioAt(audioId, playheadUs, newId()) }
+        } else {
+            edit("Move the playhead inside a clip, away from its edges, to split.") { it.splitAt(playheadUs, newId()) }
+        }
     }
 
     fun deleteSelected() {
-        val id = selectedId ?: return
-        edit { it.removeClip(id) }
-        select(null)
+        val sel = _state.value.selection ?: return
+        when (sel.kind) {
+            SelectionKind.MAIN -> edit { it.removeClip(sel.id) }
+            SelectionKind.AUDIO -> edit { it.removeAudioClip(sel.id) }
+            SelectionKind.TEXT -> edit { it.removeText(sel.id) }
+        }
+        clearSelection()
     }
 
     fun duplicateSelected() {
-        val id = selectedId ?: return
-        val newId = UUID.randomUUID().toString()
-        edit { it.duplicateClip(id, newId) }
-        select(newId)
+        val sel = _state.value.selection ?: return
+        val id = newId()
+        when (sel.kind) {
+            SelectionKind.MAIN -> if (edit { it.duplicateClip(sel.id, id) }) select(SelectionKind.MAIN, id)
+            SelectionKind.TEXT -> if (edit { it.duplicateText(sel.id, id) }) select(SelectionKind.TEXT, id)
+            SelectionKind.AUDIO -> Unit
+        }
     }
 
     fun moveSelected(offset: Int) {
-        val id = selectedId ?: return
+        val id = selectedId(SelectionKind.MAIN) ?: return
         edit { project ->
             val from = project.mainTrack.clips.indexOfFirst { it.id == id }
             project.moveClip(from, from + offset)
@@ -222,23 +288,46 @@ class EditorViewModel(app: Application, private val projectId: String) : Android
     }
 
     fun setSpeed(speed: Float) {
-        val id = selectedId ?: return
+        val id = selectedId(SelectionKind.MAIN) ?: return
         edit("That speed would make the clip too short.") { it.setClipSpeed(id, speed) }
     }
 
     fun setVolume(volume: Float) {
-        val id = selectedId ?: return
-        edit { it.setClipVolume(id, volume) }
+        selectedId(SelectionKind.MAIN)?.let { id -> edit { it.setClipVolume(id, volume) } }
+        selectedId(SelectionKind.AUDIO)?.let { id -> edit { it.setAudioVolume(id, volume) } }
     }
 
     fun setFit(fit: FitMode) {
-        val id = selectedId ?: return
+        val id = selectedId(SelectionKind.MAIN) ?: return
         edit { it.setClipFit(id, fit) }
     }
 
     fun setPhotoDuration(durationUs: Micros) {
-        val id = selectedId ?: return
+        val id = selectedId(SelectionKind.MAIN) ?: return
         edit { it.setClipDuration(id, durationUs) }
+    }
+
+    /** Previews a colour change live; [commit] makes it an undo step. */
+    fun setColor(grade: ColorGrade, commit: Boolean, applyToAll: Boolean = false) {
+        val id = selectedId(SelectionKind.MAIN) ?: return
+        val transform: (Project) -> Project = { p ->
+            p.copy(tracks = p.tracks.map { t ->
+                if (t.id != p.mainTrack.id) t
+                else t.copy(clips = t.clips.map { c -> if (applyToAll || c.id == id) c.copy(color = grade) else c })
+            })
+        }
+        if (commit) edit(transform = transform) else {
+            updateTransient(transform = transform)
+            previewSoon()
+        }
+    }
+
+    private fun previewSoon() {
+        previewJob?.cancel()
+        previewJob = viewModelScope.launch {
+            delay(150)
+            current?.let { preview.setProject(it) }
+        }
     }
 
     fun trimTransient(clipId: String, sourceStartUs: Micros, sourceEndUs: Micros) =
@@ -247,6 +336,113 @@ class EditorViewModel(app: Application, private val projectId: String) : Android
     fun setAspectRatio(aspectRatio: AspectRatio) = edit { it.copy(canvas = it.canvas.copy(aspectRatio = aspectRatio)) }
 
     fun setBackground(background: CanvasBackground) = edit { it.copy(canvas = it.canvas.copy(background = background)) }
+
+    /** Inserts a 3-second still of the current frame at the playhead. */
+    fun freezeFrame() {
+        val project = current ?: return
+        val pos = project.clipAt(playheadUs)
+        if (pos == null || pos.clip.mediaType != MediaType.VIDEO) {
+            showMessage("Move the playhead over a video clip to freeze a frame.")
+            return
+        }
+        viewModelScope.launch {
+            val sourceUs = pos.clip.sourceStartUs + (pos.offsetUs * pos.clip.speed).toLong()
+            val still = runCatching { frames.freezeFrame(pos.clip.mediaUri, sourceUs) }.getOrElse {
+                showMessage(it.message ?: "Couldn't capture the frame.")
+                return@launch
+            }
+            val stillClip = Clip.image(newId(), still.toString(), "image/jpeg").copy(fit = pos.clip.fit, color = pos.clip.color)
+            edit { p ->
+                // Split at the playhead if there's room, then put the still between the two parts.
+                val split = p.splitAt(playheadUs, newId())
+                if (split != null) split.addClips(listOf(stillClip), pos.index + 1)
+                else p.addClips(listOf(stillClip), if (pos.offsetUs > pos.clip.durationUs / 2) pos.index + 1 else pos.index)
+            }
+            select(SelectionKind.MAIN, stillClip.id)
+        }
+    }
+
+    /** Saves the frame under the playhead to the Gallery. */
+    fun saveStill() {
+        val project = current ?: return
+        val pos = project.clipAt(playheadUs)?.takeIf { it.clip.mediaType == MediaType.VIDEO } ?: run {
+            showMessage("Move the playhead over a video clip to save a still.")
+            return
+        }
+        viewModelScope.launch {
+            val sourceUs = pos.clip.sourceStartUs + (pos.offsetUs * pos.clip.speed).toLong()
+            runCatching { frames.saveToGallery(pos.clip.mediaUri, sourceUs) }
+                .onSuccess { showMessage("Still saved to Gallery.") }
+                .onFailure { showMessage(it.message ?: "Couldn't save the still.") }
+        }
+    }
+
+    fun detachAudio() {
+        val id = selectedId(SelectionKind.MAIN) ?: return
+        val audioId = newId()
+        if (edit("This clip has no sound to extract.") { it.detachAudio(id, audioId, newId()) }) {
+            select(SelectionKind.AUDIO, audioId)
+            showMessage("Sound moved to an audio track.")
+        }
+    }
+
+    // endregion
+
+    // region Audio
+
+    fun addAudio(uris: List<Uri>) {
+        if (uris.isEmpty()) return
+        viewModelScope.launch {
+            _state.update { it.copy(importing = true) }
+            val (clips, failed) = probe.toClips(uris)
+            _state.update { it.copy(importing = false) }
+            if (failed > 0) showMessage("$failed file(s) could not be added.")
+            var start = playheadUs
+            var lastId: String? = null
+            edit { p ->
+                var project = p
+                for (clip in clips) {
+                    val audio = clip.copy(mediaType = MediaType.AUDIO, startUs = start)
+                    project = project.addAudioClip(audio, newId())
+                    start += audio.durationUs
+                    lastId = audio.id
+                }
+                project
+            }
+            lastId?.let { select(SelectionKind.AUDIO, it) }
+        }
+    }
+
+    fun moveAudioTransient(clipId: String, newStartUs: Micros) = updateTransient { it.moveAudioClip(clipId, newStartUs) }
+
+    fun trimAudioTransient(clipId: String, sourceStartUs: Micros, sourceEndUs: Micros) =
+        updateTransient { it.trimAudioClip(clipId, sourceStartUs, sourceEndUs) }
+
+    fun setAudioFades(fadeInUs: Micros, fadeOutUs: Micros) {
+        val id = selectedId(SelectionKind.AUDIO) ?: return
+        edit { it.setAudioFades(id, fadeInUs, fadeOutUs) }
+    }
+
+    // endregion
+
+    // region Text
+
+    fun addText() {
+        val item = TextItem(id = newId(), text = "Your text", startUs = playheadUs.coerceAtLeast(0))
+        edit { it.addText(item) }
+        _state.update { it.copy(selection = Selection(SelectionKind.TEXT, item.id), editTextId = item.id) }
+    }
+
+    fun textEditorOpened() = _state.update { it.copy(editTextId = null) }
+
+    /** Live text change (typing, dragging on the preview). [commit] makes it an undo step. */
+    fun editText(id: String, commit: Boolean, transform: (TextItem) -> TextItem) {
+        if (commit) edit { it.editText(id, transform) } else updateTransient(livePreview = true) { it.editText(id, transform) }
+    }
+
+    fun moveTextTransient(id: String, newStartUs: Micros) = updateTransient(livePreview = true) { it.moveText(id, newStartUs) }
+
+    fun trimTextTransient(id: String, startUs: Micros, endUs: Micros) = updateTransient(livePreview = true) { it.trimText(id, startUs, endUs) }
 
     // endregion
 
@@ -258,35 +454,23 @@ class EditorViewModel(app: Application, private val projectId: String) : Android
             showMessage("Add a clip before exporting.")
             return
         }
-        // Remember the chosen settings in the project; not an undo step.
+        if (ExportManager.isRunning) {
+            showMessage("Another export is still running.")
+            return
+        }
         val withSettings = project.copy(exportSettings = settings)
         _state.update { it.copy(project = withSettings, export = ExportState.Running(0)) }
-        viewModelScope.launch { store.save(withSettings) }
         preview.pause()
-        exportJob = viewModelScope.launch {
-            val result = runCatching {
-                exporter.export(withSettings, settings) { p -> _state.update { it.copy(export = ExportState.Running(p)) } }
-            }
-            _state.update { s ->
-                s.copy(
-                    export = result.fold(
-                        onSuccess = { ExportState.Done(it) },
-                        onFailure = { e ->
-                            if (e is kotlinx.coroutines.CancellationException) ExportState.Idle
-                            else ExportState.Failed(e.message ?: e.javaClass.simpleName)
-                        },
-                    ),
-                )
-            }
+        viewModelScope.launch {
+            saveJob?.cancel()
+            store.save(withSettings) // The service reads the saved project.
+            ExportManager.start(app, projectId)
         }
     }
 
-    fun cancelExport() {
-        exportJob?.cancel()
-        _state.update { it.copy(export = ExportState.Idle) }
-    }
+    fun cancelExport() = ExportManager.cancel(app)
 
-    fun dismissExport() = _state.update { it.copy(export = ExportState.Idle) }
+    fun dismissExport() = ExportManager.acknowledge()
 
     // endregion
 
@@ -297,6 +481,5 @@ class EditorViewModel(app: Application, private val projectId: String) : Android
         }
         preview.release()
         thumbnails.release()
-
     }
 }

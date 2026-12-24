@@ -18,6 +18,9 @@ import com.tonyvid.core.model.Clip
 import com.tonyvid.core.model.MediaType
 import com.tonyvid.core.model.PixelSize
 import com.tonyvid.core.model.Project
+import com.tonyvid.core.model.GradeParams
+import com.tonyvid.core.model.audioClipsWithinDuration
+import androidx.media3.effect.OverlayEffect
 
 /**
  * Turns the timeline model into a Media3 [Composition]. Preview and export use the same
@@ -26,19 +29,83 @@ import com.tonyvid.core.model.Project
 @UnstableApi
 object CompositionFactory {
 
-    /** Returns null when the project has nothing to play. */
-    fun build(project: Project, outputSize: PixelSize, frameRate: Int): Composition? {
+    /**
+     * Returns null when the project has nothing to play.
+     *
+     * @param textStore Where text overlays read their items. The preview passes a shared store so
+     *     text edits show without a rebuild; export leaves it null.
+     */
+    fun build(project: Project, outputSize: PixelSize, frameRate: Int, textStore: TextStore? = null): Composition? {
         val clips = project.mainTrack.clips
         if (clips.isEmpty()) return null
 
         val items = clips.map { clip -> editedItem(clip, project, outputSize, frameRate) }
         // An audio+video sequence fills photos and muted clips with silence.
-        val mainSequence = EditedMediaItemSequence.withAudioAndVideoFrom(items)
+        val sequences = mutableListOf(EditedMediaItemSequence.withAudioAndVideoFrom(items))
+        project.audioTracks.forEach { track ->
+            audioSequence(project.audioClipsWithinDuration(track), project.durationUs)?.let { sequences += it }
+        }
 
-        return Composition.Builder(mainSequence)
+        val compositionEffects = if (project.texts.isEmpty()) Effects.EMPTY else {
+            val store = textStore ?: TextStore(project.texts)
+            val renderer = TextRenderer(minOf(outputSize.width, outputSize.height))
+            val overlays = project.texts.map { TextItemOverlay(it.id, store, renderer) }
+            Effects(emptyList(), listOf(OverlayEffect(overlays)))
+        }
+
+        return Composition.Builder(sequences)
+            .setEffects(compositionEffects)
             // Mixed HDR and SDR clips are tone-mapped so colours match. HDR output comes later.
             .setHdrMode(Composition.HDR_MODE_TONE_MAP_HDR_TO_SDR_USING_OPEN_GL)
             .build()
+    }
+
+    /** One audio track as an audio-only sequence: clips at their positions with silence between. */
+    private fun audioSequence(clips: List<Clip>, projectDurationUs: Long): EditedMediaItemSequence? {
+        if (clips.isEmpty()) return null
+        val builder = EditedMediaItemSequence.Builder(setOf(C.TRACK_TYPE_AUDIO))
+        var cursor = 0L
+        for (clip in clips.sortedBy { it.startUs }) {
+            if (clip.startUs > cursor) builder.addGap(clip.startUs - cursor)
+            builder.addItem(audioItem(clip))
+            cursor = maxOf(cursor, clip.startUs) + clip.durationUs
+        }
+        // Pad to the end so every sequence is the same length as the video.
+        if (projectDurationUs > cursor) builder.addGap(projectDurationUs - cursor)
+        return builder.build()
+    }
+
+    private fun audioItem(clip: Clip): EditedMediaItem {
+        val mediaItem = MediaItem.Builder()
+            .setUri(Uri.parse(clip.mediaUri))
+            .apply { clip.mimeType?.let { setMimeType(it) } }
+            .setClippingConfiguration(
+                MediaItem.ClippingConfiguration.Builder()
+                    .setStartPositionUs(clip.sourceStartUs)
+                    .setEndPositionUs(clip.sourceEndUs)
+                    .build(),
+            )
+            .build()
+        val builder = EditedMediaItem.Builder(mediaItem).setDurationUs(clip.sourceDurationUs)
+        if (clip.speed != 1f) builder.setSpeed(ConstantSpeedProvider(clip.speed))
+        if (clip.volume == 0f) builder.setRemoveAudio(true)
+        val processors = gainProcessor(clip)?.let { listOf<AudioProcessor>(it) } ?: emptyList()
+        return builder.setEffects(Effects(processors, emptyList())).build()
+    }
+
+    /** Volume and fades. A fade replaces the default gain, so each fade shape includes the volume. */
+    private fun gainProcessor(clip: Clip): GainProcessor? {
+        val volume = clip.volume
+        if (volume == 1f && clip.fadeInUs <= 1 && clip.fadeOutUs <= 1) return null
+        val builder = DefaultGainProvider.Builder(volume)
+        if (clip.fadeInUs > 1) {
+            builder.addFadeAt(0, clip.fadeInUs) { i, n -> volume * DefaultGainProvider.FADE_IN_EQUAL_POWER.getGainFactorAt(i, n) }
+        }
+        if (clip.fadeOutUs > 1) {
+            val start = (clip.durationUs - clip.fadeOutUs).coerceAtLeast(0)
+            builder.addFadeAt(start, clip.fadeOutUs) { i, n -> volume * DefaultGainProvider.FADE_OUT_EQUAL_POWER.getGainFactorAt(i, n) }
+        }
+        return GainProcessor(builder.build())
     }
 
     private fun editedItem(clip: Clip, project: Project, outputSize: PixelSize, frameRate: Int): EditedMediaItem {
@@ -70,13 +137,11 @@ object CompositionFactory {
         if (clip.speed != 1f) builder.setSpeed(ConstantSpeedProvider(clip.speed))
         if (clip.volume == 0f) builder.setRemoveAudio(true)
 
-        val audioProcessors = buildList<AudioProcessor> {
-            if (clip.volume != 0f && clip.volume != 1f) {
-                add(GainProcessor(DefaultGainProvider.Builder(clip.volume).build()))
-            }
-        }
+        val audioProcessors = if (clip.volume == 0f) emptyList() else listOfNotNull<AudioProcessor>(gainProcessor(clip))
         val background = project.canvas.background
-        val videoEffects = listOf<Effect>(
+        val grade = clip.color.resolve()
+        val videoEffects = listOfNotNull<Effect>(
+            ColorGradeEffect(grade).takeIf { grade != GradeParams.IDENTITY },
             CanvasEffect(
                 outputWidth = outputSize.width,
                 outputHeight = outputSize.height,

@@ -10,6 +10,7 @@ import androidx.compose.foundation.gestures.calculateZoom
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.interaction.DragInteraction
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -64,6 +65,7 @@ import com.tonyvid.core.model.Clip
 import com.tonyvid.core.model.MICROS_PER_SECOND
 import com.tonyvid.core.model.MediaType
 import com.tonyvid.core.model.Project
+import com.tonyvid.core.model.TextItem
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.collectLatest
 import kotlin.math.ceil
@@ -83,16 +85,22 @@ private val HandleWidth = 14.dp
 @Composable
 fun Timeline(
     project: Project,
-    selectedClipId: String?,
+    selection: Selection?,
     positionUs: Long,
     thumbnails: ThumbnailLoader,
     onSeek: (Long) -> Unit,
     onScrubbing: (Boolean) -> Unit,
-    onSelect: (String?) -> Unit,
+    onSelect: (Selection?) -> Unit,
     onTrim: (clipId: String, sourceStartUs: Long, sourceEndUs: Long) -> Unit,
-    onTrimEnd: () -> Unit,
+    onMoveAudio: (clipId: String, startUs: Long) -> Unit,
+    onTrimAudio: (clipId: String, sourceStartUs: Long, sourceEndUs: Long) -> Unit,
+    onMoveText: (id: String, startUs: Long) -> Unit,
+    onTrimText: (id: String, startUs: Long, endUs: Long) -> Unit,
+    onGestureEnd: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
+    val selectedClipId = selection?.takeIf { it.kind == SelectionKind.MAIN }?.id
+    val onTrimEnd = onGestureEnd
     val density = LocalDensity.current
     val minPxPerSecond = with(density) { 4.dp.toPx() }
     val maxPxPerSecond = with(density) { 1000.dp.toPx() }
@@ -159,7 +167,7 @@ fun Timeline(
         val viewportPx = constraints.maxWidth
         val halfViewport: Dp = maxWidth / 2
 
-        Column(Modifier.fillMaxSize().horizontalScroll(scroll)) {
+        Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).horizontalScroll(scroll)) {
             val totalWidthPx = project.durationUs / MICROS_PER_SECOND.toFloat() * pxPerSecond
             Row {
                 Spacer(Modifier.width(halfViewport))
@@ -181,13 +189,65 @@ fun Timeline(
                         selected = clip.id == selectedClipId,
                         thumbs = thumbs,
                         thumbnails = thumbnails,
-                        onTap = { onSelect(clip.id) },
+                        onTap = { onSelect(Selection(SelectionKind.MAIN, clip.id)) },
                         onTrim = onTrim,
                         onTrimEnd = onTrimEnd,
                     )
                     clipStartPx += widthPx
                 }
                 Spacer(Modifier.width(halfViewport))
+            }
+
+            val leadPx = with(density) { halfViewport.toPx() }
+            val laneWidthPx = leadPx * 2 + maxOf(totalWidthPx, laneEndPx(project, pxPerSecond))
+
+            // Text lanes: overlapping titles stack on separate rows.
+            textRows(project.texts).forEach { row ->
+                Lane(laneWidthPx) {
+                    row.forEach { item ->
+                        LaneItem(
+                            startUs = item.startUs,
+                            durationUs = item.durationUs,
+                            label = item.text.lineSequence().firstOrNull().orEmpty().ifBlank { "Text" },
+                            color = TextLaneColor,
+                            selected = selection == Selection(SelectionKind.TEXT, item.id),
+                            leadPx = leadPx,
+                            pxPerSecond = pxPerSecond,
+                            onTap = { onSelect(Selection(SelectionKind.TEXT, item.id)) },
+                            onMove = { onMoveText(item.id, it) },
+                            onTrimStart = { onTrimText(item.id, it, item.endUs) },
+                            onTrimEnd = { onTrimText(item.id, item.startUs, it) },
+                            onGestureEnd = onGestureEnd,
+                        )
+                    }
+                }
+            }
+
+            // Audio lanes, one per audio track.
+            project.audioTracks.forEach { track ->
+                Lane(laneWidthPx) {
+                    track.clips.forEach { clip ->
+                        LaneItem(
+                            startUs = clip.startUs,
+                            durationUs = clip.durationUs,
+                            label = clip.name ?: "Audio",
+                            color = AudioLaneColor,
+                            selected = selection == Selection(SelectionKind.AUDIO, clip.id),
+                            leadPx = leadPx,
+                            pxPerSecond = pxPerSecond,
+                            muted = clip.volume == 0f,
+                            onTap = { onSelect(Selection(SelectionKind.AUDIO, clip.id)) },
+                            onMove = { onMoveAudio(clip.id, it) },
+                            onTrimStart = { newStart ->
+                                onTrimAudio(clip.id, clip.sourceStartUs + ((newStart - clip.startUs) * clip.speed).toLong(), clip.sourceEndUs)
+                            },
+                            onTrimEnd = { newEnd ->
+                                onTrimAudio(clip.id, clip.sourceStartUs, clip.sourceStartUs + ((newEnd - clip.startUs) * clip.speed).toLong())
+                            },
+                            onGestureEnd = onGestureEnd,
+                        )
+                    }
+                }
             }
         }
 
@@ -418,4 +478,127 @@ fun formatClock(us: Long): String {
     val tenths = us / 100_000
     val totalSeconds = tenths / 10
     return "%d:%02d.%d".format(totalSeconds / 60, totalSeconds % 60, tenths % 10)
+}
+
+private val LaneHeight = 30.dp
+private val TextLaneColor = Color(0xFF7E57C2)
+private val AudioLaneColor = Color(0xFF26A69A)
+
+/** Greedy row assignment so overlapping text items don't cover each other. */
+private fun textRows(texts: List<TextItem>): List<List<TextItem>> {
+    val rows = mutableListOf<MutableList<TextItem>>()
+    for (item in texts.sortedBy { it.startUs }) {
+        val row = rows.firstOrNull { r -> r.last().endUs <= item.startUs }
+        if (row != null) row += item else rows += mutableListOf(item)
+    }
+    return rows
+}
+
+/** The furthest point any audio or text reaches, so lanes are wide enough to reach it. */
+private fun laneEndPx(project: Project, pxPerSecond: Float): Float {
+    val endUs = maxOf(
+        project.texts.maxOfOrNull { it.endUs } ?: 0L,
+        project.audioTracks.flatMap { it.clips }.maxOfOrNull { it.endUs } ?: 0L,
+    )
+    return endUs / MICROS_PER_SECOND.toFloat() * pxPerSecond
+}
+
+@Composable
+private fun Lane(widthPx: Float, content: @Composable () -> Unit) {
+    val density = LocalDensity.current
+    Box(Modifier.padding(top = 4.dp).width(with(density) { widthPx.toDp() }).height(LaneHeight)) { content() }
+}
+
+/**
+ * A text or audio item on a lane. Tap selects it; once selected, dragging the middle moves it
+ * and dragging an edge trims it.
+ */
+@Composable
+private fun LaneItem(
+    startUs: Long,
+    durationUs: Long,
+    label: String,
+    color: Color,
+    selected: Boolean,
+    leadPx: Float,
+    pxPerSecond: Float,
+    muted: Boolean = false,
+    onTap: () -> Unit,
+    onMove: (Long) -> Unit,
+    onTrimStart: (Long) -> Unit,
+    onTrimEnd: (Long) -> Unit,
+    onGestureEnd: () -> Unit,
+) {
+    val density = LocalDensity.current
+    val xPx = leadPx + startUs / MICROS_PER_SECOND.toFloat() * pxPerSecond
+    val widthPx = (durationUs / MICROS_PER_SECOND.toFloat() * pxPerSecond).coerceAtLeast(with(density) { 8.dp.toPx() })
+    val shape = RoundedCornerShape(5.dp)
+    val latestStart by rememberUpdatedState(startUs)
+    val latestEnd by rememberUpdatedState(startUs + durationUs)
+    val latestPx by rememberUpdatedState(pxPerSecond)
+    val latestMove by rememberUpdatedState(onMove)
+    val latestTrimStart by rememberUpdatedState(onTrimStart)
+    val latestTrimEnd by rememberUpdatedState(onTrimEnd)
+
+    fun dxToUs(dx: Float) = (dx / latestPx * MICROS_PER_SECOND).toLong()
+
+    Box(
+        Modifier
+            .offset { IntOffset(xPx.roundToInt(), 0) }
+            .width(with(density) { widthPx.toDp() })
+            .fillMaxHeight()
+            .clip(shape)
+            .background(if (muted) color.copy(alpha = 0.45f) else color)
+            .then(if (selected) Modifier.border(2.dp, Color.White, shape) else Modifier)
+            .pointerInput(Unit) { detectTapGestures { onTap() } }
+            .then(
+                if (!selected) Modifier else Modifier.pointerInput("move") {
+                    var origin = 0L
+                    var total = 0f
+                    detectHorizontalDragGestures(
+                        onDragStart = { origin = latestStart; total = 0f },
+                        onDragEnd = onGestureEnd,
+                        onDragCancel = onGestureEnd,
+                    ) { change, dx ->
+                        change.consume()
+                        total += dx
+                        latestMove(origin + dxToUs(total))
+                    }
+                },
+            ),
+    ) {
+        Text(
+            label,
+            color = Color.White,
+            style = MaterialTheme.typography.labelSmall,
+            maxLines = 1,
+            modifier = Modifier.align(Alignment.CenterStart).padding(horizontal = if (selected) HandleWidth + 2.dp else 6.dp),
+        )
+        if (selected) {
+            for (isStart in listOf(true, false)) {
+                Box(
+                    Modifier
+                        .align(if (isStart) Alignment.CenterStart else Alignment.CenterEnd)
+                        .width(HandleWidth + 6.dp)
+                        .fillMaxHeight()
+                        .pointerInput(isStart) {
+                            var origin = 0L
+                            var total = 0f
+                            detectHorizontalDragGestures(
+                                onDragStart = { origin = if (isStart) latestStart else latestEnd; total = 0f },
+                                onDragEnd = onGestureEnd,
+                                onDragCancel = onGestureEnd,
+                            ) { change, dx ->
+                                change.consume()
+                                total += dx
+                                if (isStart) latestTrimStart(origin + dxToUs(total)) else latestTrimEnd(origin + dxToUs(total))
+                            }
+                        },
+                    contentAlignment = if (isStart) Alignment.CenterStart else Alignment.CenterEnd,
+                ) {
+                    Box(Modifier.width(HandleWidth).fillMaxHeight().background(Color.White.copy(alpha = 0.9f)))
+                }
+            }
+        }
+    }
 }
