@@ -212,6 +212,16 @@ fun ExportSheet(
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
+        if (settings.codec == VideoCodec.HEVC) {
+            Spacer(Modifier.height(8.dp))
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Column(Modifier.weight(1f)) {
+                    Text("Keep HDR", style = MaterialTheme.typography.titleSmall)
+                    Text("For HDR clips (e.g. HDR10+ from the camera). Looks best on HDR screens.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
+                androidx.compose.material3.Switch(checked = settings.hdr, onCheckedChange = { settings = settings.copy(hdr = it) })
+            }
+        }
         Spacer(Modifier.height(16.dp))
         val size = settings.outputSize(aspectRatio)
         val megabytes = (settings.bitrate(aspectRatio) + AUDIO_BITRATE) / 8.0 * (durationUs / MICROS_PER_SECOND.toDouble()) / 1_000_000

@@ -1,6 +1,10 @@
 package com.tonyvid.app.engine
 
+import android.content.Context
 import android.net.Uri
+import androidx.media3.effect.Presentation
+import com.tonyvid.core.model.AudioEffect
+import com.tonyvid.core.model.overlayTracks
 import androidx.media3.common.C
 import androidx.media3.common.Effect
 import androidx.media3.common.MediaItem
@@ -35,7 +39,14 @@ object CompositionFactory {
      * @param textStore Where text overlays read their items. The preview passes a shared store so
      *     text edits show without a rebuild; export leaves it null.
      */
-    fun build(project: Project, outputSize: PixelSize, frameRate: Int, textStore: TextStore? = null): Composition? {
+    fun build(
+        context: Context,
+        project: Project,
+        outputSize: PixelSize,
+        frameRate: Int,
+        textStore: TextStore? = null,
+        keepHdr: Boolean = false,
+    ): Composition? {
         val clips = project.mainTrack.clips
         if (clips.isEmpty()) return null
 
@@ -46,8 +57,15 @@ object CompositionFactory {
             val gain = gainPlan(clip, mainTrack.volume, starts[i], voice, project.ducking.level)
             editedItem(clip, project, outputSize, frameRate, gain, removeAudio = mainTrack.muted)
         }
+        // Video layers come first: Media3 draws its first input on top. Topmost layer first.
+        val videoLayers = project.overlayTracks.filter { !it.muted }
+            .map { t -> project.audioClipsWithinDuration(t).filter { it.mediaType == MediaType.VIDEO } }
+            .filter { it.isNotEmpty() }
+            .reversed()
+        val sequences = mutableListOf<EditedMediaItemSequence>()
+        videoLayers.forEach { layer -> sequences += layerSequence(layer, project, outputSize, frameRate) }
         // An audio+video sequence fills photos and muted clips with silence.
-        val sequences = mutableListOf(EditedMediaItemSequence.withAudioAndVideoFrom(items))
+        sequences += EditedMediaItemSequence.withAudioAndVideoFrom(items)
         project.audioTracks.filter { !it.muted }.forEach { track ->
             val duck = if (track.isVoice) emptyList() else voice
             audioSequence(project.audioClipsWithinDuration(track), project.durationUs) { clip ->
@@ -59,6 +77,9 @@ object CompositionFactory {
             // Motion, transitions and fades act on the canvas; titles go on top, unmoved.
             val plan = TimelinePlan(project)
             if (!plan.isEmpty) add(TimelineEffect(plan))
+            val imageLayers = project.overlayTracks.filter { !it.muted }.flatMap { project.audioClipsWithinDuration(it) }
+                .filter { it.mediaType == MediaType.IMAGE }
+            if (imageLayers.isNotEmpty()) add(OverlayEffect(imageLayers.map { ImageLayerOverlay(context, it, outputSize.width) }))
             if (project.texts.isNotEmpty()) {
                 val store = textStore ?: TextStore(project.texts)
                 val renderer = TextRenderer(minOf(outputSize.width, outputSize.height))
@@ -67,11 +88,58 @@ object CompositionFactory {
         }
         val compositionEffects = if (videoEffects.isEmpty()) Effects.EMPTY else Effects(emptyList(), videoEffects)
 
-        return Composition.Builder(sequences)
+        val builder = Composition.Builder(sequences)
             .setEffects(compositionEffects)
-            // Mixed HDR and SDR clips are tone-mapped so colours match. HDR output comes later.
-            .setHdrMode(Composition.HDR_MODE_TONE_MAP_HDR_TO_SDR_USING_OPEN_GL)
-            .build()
+            // Unless HDR export is chosen, HDR clips are tone-mapped so they match SDR clips.
+            .setHdrMode(if (keepHdr) Composition.HDR_MODE_KEEP_HDR else Composition.HDR_MODE_TONE_MAP_HDR_TO_SDR_USING_OPEN_GL)
+        if (videoLayers.isNotEmpty()) {
+            builder.setVideoCompositorSettings(LayerCompositorSettings(outputSize.width, outputSize.height, videoLayers))
+        }
+        return builder.build()
+    }
+
+    /** True when the project needs the multi-input video pipeline (video picture-in-picture). */
+    fun hasVideoLayers(project: Project): Boolean =
+        project.overlayTracks.any { t -> !t.muted && t.clips.any { it.mediaType == MediaType.VIDEO && it.startUs < project.durationUs } }
+
+    /** One video layer: its clips at their positions, sized and keyed, with gaps between. */
+    private fun layerSequence(clips: List<Clip>, project: Project, outputSize: PixelSize, frameRate: Int): EditedMediaItemSequence {
+        val builder = EditedMediaItemSequence.Builder(setOf(C.TRACK_TYPE_AUDIO, C.TRACK_TYPE_VIDEO))
+        var cursor = 0L
+        for (clip in clips.sortedBy { it.startUs }) {
+            if (clip.startUs > cursor) builder.addGap(clip.startUs - cursor)
+            val mediaItem = MediaItem.Builder()
+                .setUri(Uri.parse(clip.mediaUri))
+                .apply { clip.mimeType?.let { setMimeType(it) } }
+                .setClippingConfiguration(
+                    MediaItem.ClippingConfiguration.Builder().setStartPositionUs(clip.sourceStartUs).setEndPositionUs(clip.sourceEndUs).build(),
+                )
+                .build()
+            val (w, h) = layerSize(clip, outputSize.width)
+            val grade = clip.color.resolve()
+            val effects = listOfNotNull<Effect>(
+                ColorGradeEffect(grade).takeIf { grade != GradeParams.IDENTITY },
+                clip.color.lutPath?.let { CubeLut.effect(it) },
+                Presentation.createForWidthAndHeight(w, h, Presentation.LAYOUT_SCALE_TO_FIT),
+                LayerAlphaEffect(clip.overlay.chromaKey, clip.overlay.mask),
+            )
+            val gain = GainPlan(clip.volume, clip.durationUs, clip.fadeInUs, clip.fadeOutUs, emptyList(), 1f)
+            val audio = listOfNotNull<AudioProcessor>(
+                clip.audioEffect.takeIf { it != AudioEffect.NONE }?.let { AudioEffectProcessor(it) },
+                GainProcessor(PlanGainProvider(gain)).takeIf { !gain.isUnity },
+            )
+            val item = EditedMediaItem.Builder(mediaItem)
+                .setDurationUs(clip.sourceDurationUs)
+                .setFrameRate(frameRate)
+                .apply { if (clip.speed != 1f) setSpeed(ConstantSpeedProvider(clip.speed)) }
+                .apply { if (clip.volume == 0f) setRemoveAudio(true) }
+                .setEffects(Effects(audio, effects))
+                .build()
+            builder.addItem(item)
+            cursor = maxOf(cursor, clip.startUs) + clip.durationUs
+        }
+        if (project.durationUs > cursor) builder.addGap(project.durationUs - cursor)
+        return builder.build()
     }
 
     /** One audio track as an audio-only sequence: clips at their positions with silence between. */
@@ -103,7 +171,10 @@ object CompositionFactory {
         val builder = EditedMediaItem.Builder(mediaItem).setDurationUs(clip.sourceDurationUs)
         if (clip.speed != 1f) builder.setSpeed(ConstantSpeedProvider(clip.speed))
         if (clip.volume == 0f) builder.setRemoveAudio(true)
-        val processors = if (gain.isUnity) emptyList() else listOf<AudioProcessor>(GainProcessor(PlanGainProvider(gain)))
+        val processors = listOfNotNull<AudioProcessor>(
+            clip.audioEffect.takeIf { it != AudioEffect.NONE }?.let { AudioEffectProcessor(it) },
+            GainProcessor(PlanGainProvider(gain)).takeIf { !gain.isUnity },
+        )
         return builder.setEffects(Effects(processors, emptyList())).build()
     }
 
@@ -152,11 +223,15 @@ object CompositionFactory {
         val silent = removeAudio || clip.volume == 0f
         if (silent) builder.setRemoveAudio(true)
 
-        val audioProcessors = if (silent || gain.isUnity) emptyList() else listOf<AudioProcessor>(GainProcessor(PlanGainProvider(gain)))
+        val audioProcessors = if (silent) emptyList() else listOfNotNull<AudioProcessor>(
+            clip.audioEffect.takeIf { it != AudioEffect.NONE }?.let { AudioEffectProcessor(it) },
+            GainProcessor(PlanGainProvider(gain)).takeIf { !gain.isUnity },
+        )
         val background = project.canvas.background
         val grade = clip.color.resolve()
         val videoEffects = listOfNotNull<Effect>(
             ColorGradeEffect(grade).takeIf { grade != GradeParams.IDENTITY },
+            clip.color.lutPath?.let { CubeLut.effect(it) },
             CanvasEffect(
                 outputWidth = outputSize.width,
                 outputHeight = outputSize.height,

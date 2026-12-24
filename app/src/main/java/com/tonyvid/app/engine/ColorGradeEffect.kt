@@ -20,7 +20,7 @@ class ColorGradeEffect(private val params: GradeParams) : GlEffect {
 
     override fun isNoOp(inputWidth: Int, inputHeight: Int): Boolean = params == GradeParams.IDENTITY
 
-    private inner class Program(useHdr: Boolean) : BaseGlShaderProgram(useHdr, 1) {
+    private inner class Program(private val useHdr: Boolean) : BaseGlShaderProgram(useHdr, 1) {
         private val glProgram = try {
             GlProgram(VERTEX_SHADER, FRAGMENT_SHADER)
         } catch (e: GlUtil.GlException) {
@@ -58,6 +58,8 @@ class ColorGradeEffect(private val params: GradeParams) : GlEffect {
                 glProgram.setFloatUniform("uSepia", p.sepia)
                 glProgram.setFloatsUniform("uShadowTint", p.shadowTint.toFloatArray())
                 glProgram.setFloatsUniform("uHighlightTint", p.highlightTint.toFloatArray())
+                // HDR frames carry values above 1; don't clip them.
+                glProgram.setFloatUniform("uMaxValue", if (useHdr) 100f else 1f)
                 glProgram.bindAttributesAndUniforms()
                 GLES20.glDrawArrays(GLES20.GL_TRIANGLE_STRIP, 0, 4)
             } catch (e: GlUtil.GlException) {
@@ -102,6 +104,7 @@ class ColorGradeEffect(private val params: GradeParams) : GlEffect {
             uniform float uSepia;
             uniform vec3 uShadowTint;
             uniform vec3 uHighlightTint;
+            uniform float uMaxValue;
             varying vec2 vTexCoord;
 
             const vec3 LUMA = vec3(0.2126, 0.7152, 0.0722);
@@ -144,7 +147,7 @@ class ColorGradeEffect(private val params: GradeParams) : GlEffect {
                 c *= 1.0 - uVignette * smoothstep(0.35, 1.0, d);
               }
 
-              gl_FragColor = vec4(clamp(c, 0.0, 1.0), src.a);
+              gl_FragColor = vec4(clamp(c, 0.0, uMaxValue), src.a);
             }
         """
     }

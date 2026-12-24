@@ -8,8 +8,13 @@ package com.tonyvid.core.model
  * track, so music, sound effects and voiceover can play together.
  */
 
+/** Tracks whose clips sit at fixed positions: audio and overlay layers. */
+val Project.positionedTracks: List<Track> get() = tracks.filter { it.kind != TrackKind.MAIN }
+
+val Project.overlayTracks: List<Track> get() = tracks.filter { it.kind == TrackKind.OVERLAY }
+
 private fun Project.updateAudioClip(clipId: String, transform: (Track, Clip) -> Clip?): Project? {
-    val track = audioTracks.firstOrNull { t -> t.clips.any { it.id == clipId } } ?: return null
+    val track = positionedTracks.firstOrNull { t -> t.clips.any { it.id == clipId } } ?: return null
     val clip = track.clips.first { it.id == clipId }
     val updated = transform(track, clip) ?: return null
     return copy(tracks = tracks.map { t ->
@@ -22,16 +27,29 @@ private fun Track.isFree(startUs: Micros, endUs: Micros, ignoreId: String? = nul
 
 fun Project.findAudioClip(clipId: String): Clip? = audioTracks.firstNotNullOfOrNull { t -> t.clips.firstOrNull { it.id == clipId } }
 
-/** Adds an audio clip at its [Clip.startUs], on the first track with room, or a new track [newTrackId]. */
-fun Project.addAudioClip(clip: Clip, newTrackId: String): Project {
+fun Project.findOverlayClip(clipId: String): Clip? = overlayTracks.firstNotNullOfOrNull { t -> t.clips.firstOrNull { it.id == clipId } }
+
+/** Adds a clip at its [Clip.startUs], on the first track of [kind] with room, or a new track [newTrackId]. */
+fun Project.addAudioClip(clip: Clip, newTrackId: String, kind: TrackKind = TrackKind.AUDIO): Project {
     val start = clip.startUs.coerceAtLeast(0)
     val placed = clip.copy(startUs = start)
-    val free = audioTracks.firstOrNull { it.isFree(start, placed.endUs) }
+    val free = tracks.filter { it.kind == kind && !it.isVoice }.firstOrNull { it.isFree(start, placed.endUs) }
     return if (free != null) {
         copy(tracks = tracks.map { if (it.id == free.id) it.copy(clips = (it.clips + placed).sortedBy { c -> c.startUs }) else it })
     } else {
-        copy(tracks = tracks + Track(id = newTrackId, kind = TrackKind.AUDIO, clips = listOf(placed)))
+        copy(tracks = tracks + Track(id = newTrackId, kind = kind, clips = listOf(placed)))
     }
+}
+
+fun Project.addOverlayClip(clip: Clip, newTrackId: String): Project = addAudioClip(clip, newTrackId, TrackKind.OVERLAY)
+
+fun Project.setOverlay(clipId: String, overlay: OverlayStyle): Project? = updateAudioClip(clipId) { _, c -> c.copy(overlay = overlay) }
+
+fun Project.setAudioEffect(clipId: String, effect: AudioEffect): Project? {
+    findAudioClip(clipId)?.let { return updateAudioClip(clipId) { _, c -> c.copy(audioEffect = effect) } }
+    val main = mainTrack.clips.indexOfFirst { it.id == clipId }
+    if (main < 0) return null
+    return copy(tracks = tracks.map { t -> if (t.kind != TrackKind.MAIN) t else t.copy(clips = t.clips.map { if (it.id == clipId) it.copy(audioEffect = effect) else it }) })
 }
 
 /** Moves an audio clip, stopping at its neighbours on the same track and at zero. */
@@ -72,16 +90,16 @@ fun Project.setAudioFades(clipId: String, fadeInUs: Micros, fadeOutUs: Micros): 
 }
 
 fun Project.removeAudioClip(clipId: String): Project? {
-    if (findAudioClip(clipId) == null) return null
+    if (positionedTracks.none { t -> t.clips.any { it.id == clipId } }) return null
     return copy(tracks = tracks.mapNotNull { t ->
-        if (t.kind != TrackKind.AUDIO) t
+        if (t.kind == TrackKind.MAIN) t
         else t.copy(clips = t.clips.filterNot { it.id == clipId }).takeIf { it.clips.isNotEmpty() }
     })
 }
 
 /** Splits the audio clip under [timelineUs] on the track holding [clipId]. */
 fun Project.splitAudioAt(clipId: String, timelineUs: Micros, newId: String): Project? {
-    val clip = findAudioClip(clipId) ?: return null
+    val clip = positionedTracks.firstNotNullOfOrNull { t -> t.clips.firstOrNull { it.id == clipId } } ?: return null
     val offset = timelineUs - clip.startUs
     if (offset < Clip.MIN_DURATION_US || clip.durationUs - offset < Clip.MIN_DURATION_US) return null
     val cut = clip.sourceStartUs + (offset * clip.speed.toDouble()).toLong()
@@ -143,7 +161,7 @@ fun Project.duplicateText(id: String, newId: String): Project? {
 
 // endregion
 
-/** Every audio clip, trimmed to the end of the video. Clips that start after it are dropped. */
+/** Every positioned clip (audio or overlay), trimmed to the end of the video. Clips that start after it are dropped. */
 fun Project.audioClipsWithinDuration(track: Track): List<Clip> {
     val end = durationUs
     return track.clips.mapNotNull { clip ->

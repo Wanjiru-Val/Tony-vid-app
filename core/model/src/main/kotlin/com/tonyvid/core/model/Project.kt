@@ -124,6 +124,9 @@ data class Clip(
     /** Display size of the source (rotation applied), when known. */
     val width: Int = 0,
     val height: Int = 0,
+    /** Placement and keying when this clip is a picture-in-picture layer. */
+    val overlay: OverlayStyle = OverlayStyle(),
+    val audioEffect: AudioEffect = AudioEffect.NONE,
 ) {
     init {
         require(sourceStartUs >= 0) { "sourceStartUs must be >= 0" }

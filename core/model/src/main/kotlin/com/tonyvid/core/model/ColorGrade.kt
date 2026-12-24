@@ -35,6 +35,9 @@ data class ColorGrade(
     val shadows: Float = 0f,
     val vignette: Float = 0f,
     val sharpen: Float = 0f,
+    /** A .cube colour lookup table saved in app storage, applied after the other adjustments. */
+    val lutPath: String? = null,
+    val lutName: String? = null,
 ) {
     val isIdentity: Boolean get() = resolve() == GradeParams.IDENTITY
 

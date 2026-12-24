@@ -40,7 +40,8 @@ class VideoExporter(private val context: Context) {
      */
     suspend fun export(project: Project, settings: ExportSettings, onProgress: (Int) -> Unit): Uri {
         val size = settings.outputSize(project.canvas.aspectRatio)
-        val composition = CompositionFactory.build(project, size, settings.frameRate)
+        val keepHdr = settings.hdr && settings.codec == VideoCodec.HEVC
+        val composition = CompositionFactory.build(context, project, size, settings.frameRate, keepHdr = keepHdr)
             ?: throw IllegalStateException("The project has no clips to export.")
 
         val dir = File(context.cacheDir, "exports").apply { mkdirs() }

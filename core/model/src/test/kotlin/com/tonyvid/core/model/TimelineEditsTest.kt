@@ -64,3 +64,24 @@ class TimelineEditsTest {
         assertEquals(listOf(1 * s), p.toggleMarker(2 * s + 50_000).markers)
     }
 }
+
+class OverlayEditsTest {
+    private val s = MICROS_PER_SECOND
+
+    @Test
+    fun overlaysUseTheirOwnTracks() {
+        val base = Project(id = "p", name = "t", createdAtMs = 0, updatedAtMs = 0)
+            .addClips(listOf(Clip(id = "v", mediaUri = "m", mediaType = MediaType.VIDEO, sourceDurationUs = 10 * s)))
+        val pip = Clip(id = "o", mediaUri = "o", mediaType = MediaType.VIDEO, sourceDurationUs = 3 * s, startUs = 2 * s)
+        val music = Clip(id = "a", mediaUri = "a", mediaType = MediaType.AUDIO, sourceDurationUs = 3 * s, startUs = 2 * s)
+        val p = base.addOverlayClip(pip, "t1").addAudioClip(music, "t2")
+        assertEquals(1, p.overlayTracks.size)
+        assertEquals(1, p.audioTracks.size)
+        assertEquals("o", p.findOverlayClip("o")!!.id)
+        val moved = p.moveAudioClip("o", 5 * s)!!
+        assertEquals(5 * s, moved.findOverlayClip("o")!!.startUs)
+        val styled = p.setOverlay("o", OverlayStyle(scale = 0.3f))!!
+        assertEquals(0.3f, styled.findOverlayClip("o")!!.overlay.scale)
+        assertTrue(p.removeAudioClip("o")!!.overlayTracks.isEmpty())
+    }
+}

@@ -27,6 +27,8 @@ data class ExportSettings(
     val frameRate: Int = 30,
     val codec: VideoCodec = VideoCodec.HEVC,
     val quality: Quality = Quality.HIGH,
+    /** Keep HDR when the clips are HDR (HEVC only). Otherwise everything is converted to standard range. */
+    val hdr: Boolean = false,
 ) {
     fun outputSize(aspectRatio: AspectRatio): PixelSize = outputSize(aspectRatio, resolution.shortSide)
 

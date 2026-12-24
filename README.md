@@ -14,9 +14,12 @@ See [docs/SPEC.md](docs/SPEC.md) for the product spec and milestones.
 - **Audio:** add music or sound files on their own tracks; move, trim, split, volume, fade in/out; extract a clip's sound to its own track; per-clip volume and mute.
 - **Timeline:** transitions at cuts (dip to black/white, flash, zoom punch, blur); clip motion with presets (zoom, pan, rotate) or custom start/end keyframes with easing; slip; markers and jump to next/previous cut or marker; snapping when moving text and audio; fade the whole video from/to black.
 - **Sound:** voiceover recording at the playhead; mixer with per-track volume and mute; auto-ducking of other sound under voiceover.
-- **Export:** 720p to 4K, 24–60 fps, H.264 or HEVC, three quality levels; runs in the background with a progress notification; saved to Gallery › Movies › Video Editor.
+- **Layers:** photo and sticker layers over the video (position, size, rotation, opacity, mask, chroma key); video picture-in-picture layers (experimental).
+- **Colour:** import .cube LUTs (log-to-normal, film looks) per clip or layer.
+- **Sound clean-up:** voice clarity, background-noise reduction, rumble cut, bass/treble boost, telephone.
+- **Export:** 720p to 4K, 24–60 fps, H.264 or HEVC (optionally keeping HDR), three quality levels; runs in the background with a progress notification; saved to Gallery › Movies › Video Editor.
 
-Not yet: reverse playback, HDR export, cross-dissolve and slide transitions (they need two clips on screen at once), picture-in-picture layers, LUTs, chroma key, captions — see the milestones in the spec.
+Not yet: reverse playback, cross-dissolve and slide transitions (they need two clips on screen at once), blend modes, captions, templates — see the milestones in the spec.
 
 ## Install on the phone
 

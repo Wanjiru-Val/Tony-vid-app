@@ -23,6 +23,12 @@ import com.tonyvid.core.model.MediaType
 import com.tonyvid.core.model.Micros
 import com.tonyvid.core.model.Project
 import com.tonyvid.core.model.TextItem
+import com.tonyvid.core.model.AudioEffect
+import com.tonyvid.core.model.OverlayStyle
+import com.tonyvid.core.model.addOverlayClip
+import com.tonyvid.core.model.findOverlayClip
+import com.tonyvid.core.model.setAudioEffect
+import com.tonyvid.core.model.setOverlay
 import com.tonyvid.core.model.Ducking
 import com.tonyvid.core.model.Motion
 import com.tonyvid.core.model.Transition
@@ -81,7 +87,7 @@ sealed interface ExportState {
     data class Failed(val message: String) : ExportState
 }
 
-enum class SelectionKind { MAIN, AUDIO, TEXT }
+enum class SelectionKind { MAIN, AUDIO, TEXT, LAYER }
 
 data class Selection(val kind: SelectionKind, val id: String)
 
@@ -98,6 +104,7 @@ data class EditorUiState(
 ) {
     val selectedClip: Clip? get() = selection?.takeIf { it.kind == SelectionKind.MAIN }?.let { s -> project?.mainTrack?.clips?.firstOrNull { it.id == s.id } }
     val selectedAudio: Clip? get() = selection?.takeIf { it.kind == SelectionKind.AUDIO }?.let { s -> project?.findAudioClip(s.id) }
+    val selectedLayer: Clip? get() = selection?.takeIf { it.kind == SelectionKind.LAYER }?.let { s -> project?.findOverlayClip(s.id) }
     val selectedText: TextItem? get() = selection?.takeIf { it.kind == SelectionKind.TEXT }?.let { s -> project?.texts?.firstOrNull { it.id == s.id } }
 }
 
@@ -186,6 +193,7 @@ class EditorViewModel(private val app: Application, private val projectId: Strin
                     SelectionKind.MAIN -> project.mainTrack.clips.any { it.id == sel.id }
                     SelectionKind.AUDIO -> project.findAudioClip(sel.id) != null
                     SelectionKind.TEXT -> project.texts.any { it.id == sel.id }
+                    SelectionKind.LAYER -> project.findOverlayClip(sel.id) != null
                 }
             }
             s.copy(project = project, canUndo = h?.canUndo == true, canRedo = h?.canRedo == true, selection = sel)
@@ -264,7 +272,7 @@ class EditorViewModel(private val app: Application, private val projectId: Strin
 
     /** Splits the selected audio clip, or the video clip under the playhead. */
     fun split() {
-        val audioId = selectedId(SelectionKind.AUDIO)
+        val audioId = selectedId(SelectionKind.AUDIO) ?: selectedId(SelectionKind.LAYER)
         if (audioId != null) {
             edit("Move the playhead inside the audio clip, away from its edges, to split.") { it.splitAudioAt(audioId, playheadUs, newId()) }
         } else {
@@ -276,7 +284,7 @@ class EditorViewModel(private val app: Application, private val projectId: Strin
         val sel = _state.value.selection ?: return
         when (sel.kind) {
             SelectionKind.MAIN -> edit { it.removeClip(sel.id) }
-            SelectionKind.AUDIO -> edit { it.removeAudioClip(sel.id) }
+            SelectionKind.AUDIO, SelectionKind.LAYER -> edit { it.removeAudioClip(sel.id) }
             SelectionKind.TEXT -> edit { it.removeText(sel.id) }
         }
         clearSelection()
@@ -288,7 +296,7 @@ class EditorViewModel(private val app: Application, private val projectId: Strin
         when (sel.kind) {
             SelectionKind.MAIN -> if (edit { it.duplicateClip(sel.id, id) }) select(SelectionKind.MAIN, id)
             SelectionKind.TEXT -> if (edit { it.duplicateText(sel.id, id) }) select(SelectionKind.TEXT, id)
-            SelectionKind.AUDIO -> Unit
+            SelectionKind.AUDIO, SelectionKind.LAYER -> Unit
         }
     }
 
@@ -307,7 +315,7 @@ class EditorViewModel(private val app: Application, private val projectId: Strin
 
     fun setVolume(volume: Float) {
         selectedId(SelectionKind.MAIN)?.let { id -> edit { it.setClipVolume(id, volume) } }
-        selectedId(SelectionKind.AUDIO)?.let { id -> edit { it.setAudioVolume(id, volume) } }
+        (selectedId(SelectionKind.AUDIO) ?: selectedId(SelectionKind.LAYER))?.let { id -> edit { it.setAudioVolume(id, volume) } }
     }
 
     fun setFit(fit: FitMode) {
@@ -322,11 +330,12 @@ class EditorViewModel(private val app: Application, private val projectId: Strin
 
     /** Previews a colour change live; [commit] makes it an undo step. */
     fun setColor(grade: ColorGrade, commit: Boolean, applyToAll: Boolean = false) {
-        val id = selectedId(SelectionKind.MAIN) ?: return
+        val id = selectedId(SelectionKind.MAIN) ?: selectedId(SelectionKind.LAYER) ?: return
         val transform: (Project) -> Project = { p ->
             p.copy(tracks = p.tracks.map { t ->
-                if (t.id != p.mainTrack.id) t
-                else t.copy(clips = t.clips.map { c -> if (applyToAll || c.id == id) c.copy(color = grade) else c })
+                val eligible = t.id == p.mainTrack.id || t.kind == com.tonyvid.core.model.TrackKind.OVERLAY
+                if (!eligible) t
+                else t.copy(clips = t.clips.map { c -> if ((applyToAll && t.id == p.mainTrack.id) || c.id == id) c.copy(color = grade) else c })
             })
         }
         if (commit) edit(transform = transform) else {
@@ -541,6 +550,80 @@ class EditorViewModel(private val app: Application, private val projectId: Strin
             select(SelectionKind.AUDIO, voice.id)
         }
     }
+
+    // endregion
+
+    // region Layers, LUTs, audio effects
+
+    fun addLayers(uris: List<Uri>) {
+        if (uris.isEmpty()) return
+        viewModelScope.launch {
+            _state.update { it.copy(importing = true) }
+            val (clips, failed) = probe.toClips(uris)
+            _state.update { it.copy(importing = false) }
+            if (failed > 0) showMessage("$failed file(s) could not be added.")
+            var lastId: String? = null
+            edit { p ->
+                var project = p
+                clips.forEach { clip ->
+                    val layer = clip.copy(startUs = playheadUs)
+                    project = project.addOverlayClip(layer, newId())
+                    lastId = layer.id
+                }
+                project
+            }
+            lastId?.let { select(SelectionKind.LAYER, it) }
+            if (clips.any { it.mediaType == MediaType.VIDEO }) showMessage("Video layers are experimental. Photo layers are fully supported.")
+        }
+    }
+
+    fun setLayerStyle(style: OverlayStyle, commit: Boolean) {
+        val id = selectedId(SelectionKind.LAYER) ?: return
+        if (commit) edit { it.setOverlay(id, style) } else {
+            updateTransient { it.setOverlay(id, style) }
+            previewSoon()
+        }
+    }
+
+    fun moveLayerTransient(clipId: String, newStartUs: Micros) = updateTransient { it.moveAudioClip(clipId, newStartUs) }
+
+    fun setAudioEffect(effect: AudioEffect) {
+        val id = selectedId(SelectionKind.MAIN) ?: selectedId(SelectionKind.AUDIO) ?: selectedId(SelectionKind.LAYER) ?: return
+        edit { it.setAudioEffect(id, effect) }
+    }
+
+    /** Copies a picked .cube file into app storage and applies it to the selected clip. */
+    fun importLut(uri: Uri) {
+        val clip = _state.value.selectedClip ?: _state.value.selectedLayer ?: return
+        viewModelScope.launch {
+            val result = runCatching {
+                withContext(Dispatchers.IO) {
+                    val text = app.contentResolver.openInputStream(uri)!!.use { it.bufferedReader().readText() }
+                    com.tonyvid.app.engine.CubeLut.parse(text) // Validate before saving.
+                    val dir = java.io.File(app.filesDir, "luts").apply { mkdirs() }
+                    val name = probeName(uri) ?: "LUT"
+                    val file = java.io.File(dir, "${UUID.randomUUID()}.cube")
+                    file.writeText(text)
+                    file.absolutePath to name
+                }
+            }
+            result.onSuccess { (path, name) ->
+                setColor(clip.color.copy(lutPath = path, lutName = name), commit = true)
+                showMessage("LUT \"$name\" applied.")
+            }.onFailure { showMessage("That LUT couldn't be read: ${it.message}") }
+        }
+    }
+
+    fun clearLut() {
+        val clip = _state.value.selectedClip ?: _state.value.selectedLayer ?: return
+        setColor(clip.color.copy(lutPath = null, lutName = null), commit = true)
+    }
+
+    private fun probeName(uri: Uri): String? = runCatching {
+        app.contentResolver.query(uri, arrayOf(android.provider.OpenableColumns.DISPLAY_NAME), null, null, null)?.use { c ->
+            if (c.moveToFirst()) c.getString(0)?.substringBeforeLast('.') else null
+        }
+    }.getOrNull()
 
     // endregion
 

@@ -30,7 +30,10 @@ class MediaProbe(private val context: Context) {
         keepAccess(uri)
         val mime = context.contentResolver.getType(uri)
         val id = UUID.randomUUID().toString()
-        if (mime?.startsWith("image/") == true) return Clip.image(id, uri.toString(), mime)
+        if (mime?.startsWith("image/") == true) {
+            val (w, h) = imageSize(uri)
+            return Clip.image(id, uri.toString(), mime).copy(width = w, height = h)
+        }
 
         val retriever = MediaMetadataRetriever()
         try {
@@ -39,6 +42,10 @@ class MediaProbe(private val context: Context) {
             val hasVideo = retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_HAS_VIDEO) == "yes"
             if (durationMs <= 0) return null
             val title = retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_TITLE)
+            val rawW = retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_VIDEO_WIDTH)?.toIntOrNull() ?: 0
+            val rawH = retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_VIDEO_HEIGHT)?.toIntOrNull() ?: 0
+            val rotation = retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_VIDEO_ROTATION)?.toIntOrNull() ?: 0
+            val (w, h) = if (rotation % 180 != 0) rawH to rawW else rawW to rawH
             return Clip(
                 id = id,
                 mediaUri = uri.toString(),
@@ -46,11 +53,23 @@ class MediaProbe(private val context: Context) {
                 sourceDurationUs = durationMs * 1000,
                 mimeType = mime,
                 name = title?.takeIf { it.isNotBlank() } ?: displayName(uri),
+                width = w,
+                height = h,
             )
         } finally {
             retriever.release()
         }
     }
+
+    private fun imageSize(uri: Uri): Pair<Int, Int> = runCatching {
+        val opts = android.graphics.BitmapFactory.Options().apply { inJustDecodeBounds = true }
+        context.contentResolver.openInputStream(uri)?.use { android.graphics.BitmapFactory.decodeStream(it, null, opts) }
+        val orientation = context.contentResolver.openInputStream(uri)?.use {
+            androidx.exifinterface.media.ExifInterface(it).getAttributeInt(androidx.exifinterface.media.ExifInterface.TAG_ORIENTATION, 1)
+        } ?: 1
+        val rotated = orientation in 5..8
+        if (rotated) opts.outHeight to opts.outWidth else opts.outWidth to opts.outHeight
+    }.getOrDefault(0 to 0)
 
     private fun displayName(uri: Uri): String? = runCatching {
         context.contentResolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)?.use { c ->

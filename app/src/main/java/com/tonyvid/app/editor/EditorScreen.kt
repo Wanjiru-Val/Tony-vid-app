@@ -27,6 +27,11 @@ import androidx.compose.material.icons.automirrored.filled.Redo
 import androidx.compose.material.icons.automirrored.filled.Undo
 import androidx.compose.material.icons.filled.AddPhotoAlternate
 import androidx.compose.material.icons.filled.AutoAwesome
+import androidx.compose.material.icons.filled.Colorize
+import androidx.compose.material.icons.filled.Crop
+import androidx.compose.material.icons.filled.Gradient
+import androidx.compose.material.icons.filled.Layers
+import androidx.compose.material.icons.filled.OpenWith
 import androidx.compose.material.icons.filled.BookmarkAdd
 import androidx.compose.material.icons.filled.Equalizer
 import androidx.compose.material.icons.filled.Mic
@@ -92,7 +97,7 @@ import com.tonyvid.core.model.FitMode
 import com.tonyvid.core.model.MediaType
 import com.tonyvid.core.model.Project
 
-private enum class Sheet { SPEED, VOLUME, CANVAS, PHOTO_DURATION, EXPORT, FILTERS, ADJUST, FADE, TEXT, TRANSITION, MOTION, SLIP, MIXER, VOICEOVER }
+private enum class Sheet { SPEED, VOLUME, CANVAS, PHOTO_DURATION, EXPORT, FILTERS, ADJUST, FADE, TEXT, TRANSITION, MOTION, SLIP, MIXER, VOICEOVER, PLACEMENT, CHROMA, MASK, SOUND, LUT }
 
 @UnstableApi
 @OptIn(ExperimentalMaterial3Api::class)
@@ -113,6 +118,10 @@ fun EditorScreen(viewModel: EditorViewModel, onBack: () -> Unit) {
         viewModel.addAudio(uris)
     }
     val pickAudio = { audioPicker.launch(arrayOf("audio/*")) }
+    val layerPicker = rememberLauncherForActivityResult(ActivityResultContracts.PickMultipleVisualMedia()) { uris -> viewModel.addLayers(uris) }
+    val pickLayer = { layerPicker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageAndVideo)) }
+    val lutPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri -> uri?.let(viewModel::importLut) }
+    val pickLut = { lutPicker.launch(arrayOf("*/*")) }
     // Export progress shows in a notification; ask once, and export either way.
     var pendingExport by remember { mutableStateOf<com.tonyvid.core.model.ExportSettings?>(null) }
     val notificationPermission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) {
@@ -159,6 +168,7 @@ fun EditorScreen(viewModel: EditorViewModel, onBack: () -> Unit) {
     val selectedClip = state.selectedClip
     val selectedAudio = state.selectedAudio
     val selectedText = state.selectedText
+    val selectedLayer = state.selectedLayer
 
     Scaffold(
         topBar = {
@@ -217,6 +227,7 @@ fun EditorScreen(viewModel: EditorViewModel, onBack: () -> Unit) {
                 onMoveAudio = viewModel::moveAudioTransient,
                 onTrimAudio = viewModel::trimAudioTransient,
                 onMoveText = viewModel::moveTextTransient,
+                onMoveLayer = viewModel::moveLayerTransient,
                 onTrimText = viewModel::trimTextTransient,
                 onGestureEnd = viewModel::commitTransient,
                 onCutTap = { clipId -> viewModel.selectCut(clipId); sheet = Sheet.TRANSITION },
@@ -228,6 +239,7 @@ fun EditorScreen(viewModel: EditorViewModel, onBack: () -> Unit) {
                         Tool(Icons.Filled.ContentCut, "Split", onClick = viewModel::split)
                         Tool(Icons.Filled.AutoAwesome, "Filters", onClick = { sheet = Sheet.FILTERS })
                         Tool(Icons.Filled.Tune, "Adjust", onClick = { sheet = Sheet.ADJUST })
+                        Tool(Icons.Filled.Gradient, "LUT", onClick = { sheet = Sheet.LUT })
                         Tool(Icons.Filled.ZoomIn, "Motion", onClick = { sheet = Sheet.MOTION })
                         Tool(Icons.Filled.SwapHoriz, "Transition", onClick = { sheet = Sheet.TRANSITION })
                         if (selectedClip.mediaType == MediaType.IMAGE) {
@@ -236,6 +248,7 @@ fun EditorScreen(viewModel: EditorViewModel, onBack: () -> Unit) {
                             Tool(Icons.Filled.Speed, "Speed", onClick = { sheet = Sheet.SPEED })
                             Tool(Icons.Filled.SyncAlt, "Slip", onClick = { sheet = Sheet.SLIP })
                             Tool(Icons.AutoMirrored.Filled.VolumeUp, "Volume", onClick = { sheet = Sheet.VOLUME })
+                            Tool(Icons.Filled.GraphicEq, "Sound fx", onClick = { sheet = Sheet.SOUND })
                             Tool(Icons.Filled.MusicNote, "Extract sound", onClick = viewModel::detachAudio)
                             Tool(Icons.Filled.PauseCircle, "Freeze", onClick = viewModel::freezeFrame)
                             Tool(Icons.Filled.PhotoCamera, "Save still", onClick = viewModel::saveStill)
@@ -252,6 +265,19 @@ fun EditorScreen(viewModel: EditorViewModel, onBack: () -> Unit) {
                         Tool(Icons.Filled.ContentCut, "Split", onClick = viewModel::split)
                         Tool(Icons.AutoMirrored.Filled.VolumeUp, "Volume", onClick = { sheet = Sheet.VOLUME })
                         Tool(Icons.Filled.GraphicEq, "Fade", onClick = { sheet = Sheet.FADE })
+                        Tool(Icons.Filled.Equalizer, "Sound fx", onClick = { sheet = Sheet.SOUND })
+                        Tool(Icons.Filled.Delete, "Delete", onClick = viewModel::deleteSelected)
+                    }
+                    selectedLayer != null -> {
+                        Tool(Icons.Filled.OpenWith, "Placement", onClick = { sheet = Sheet.PLACEMENT })
+                        Tool(Icons.Filled.Colorize, "Chroma key", onClick = { sheet = Sheet.CHROMA })
+                        Tool(Icons.Filled.Crop, "Mask", onClick = { sheet = Sheet.MASK })
+                        Tool(Icons.Filled.AutoAwesome, "Filters", onClick = { sheet = Sheet.FILTERS })
+                        Tool(Icons.Filled.Tune, "Adjust", onClick = { sheet = Sheet.ADJUST })
+                        if (selectedLayer.mediaType == MediaType.VIDEO) {
+                            Tool(Icons.AutoMirrored.Filled.VolumeUp, "Volume", onClick = { sheet = Sheet.VOLUME })
+                        }
+                        Tool(Icons.Filled.ContentCut, "Split", onClick = viewModel::split)
                         Tool(Icons.Filled.Delete, "Delete", onClick = viewModel::deleteSelected)
                     }
                     selectedText != null -> {
@@ -262,6 +288,7 @@ fun EditorScreen(viewModel: EditorViewModel, onBack: () -> Unit) {
                     else -> {
                         Tool(Icons.Filled.AddPhotoAlternate, if (state.importing) "Adding…" else "Media", enabled = !state.importing, onClick = pickMedia)
                         Tool(Icons.Filled.LibraryMusic, "Audio", enabled = !state.importing, onClick = pickAudio)
+                        Tool(Icons.Filled.Layers, "Layer", enabled = !state.importing, onClick = pickLayer)
                         Tool(Icons.Filled.TextFields, "Text", onClick = viewModel::addText)
                         Tool(Icons.Filled.Mic, "Voiceover", onClick = openVoiceover)
                         Tool(Icons.Filled.ContentCut, "Split", onClick = viewModel::split)
@@ -278,10 +305,20 @@ fun EditorScreen(viewModel: EditorViewModel, onBack: () -> Unit) {
         Sheet.SPEED -> selectedClip?.let { clip ->
             SpeedSheet(clip.speed, onDismiss = { sheet = null }, onApply = { viewModel.setSpeed(it); sheet = null })
         }
-        Sheet.VOLUME -> (selectedClip ?: selectedAudio)?.let { clip ->
+        Sheet.PLACEMENT, Sheet.CHROMA, Sheet.MASK -> selectedLayer?.let { layer ->
+            val section = when (sheet) { Sheet.CHROMA -> LayerSection.CHROMA; Sheet.MASK -> LayerSection.MASK; else -> LayerSection.PLACEMENT }
+            LayerSheet(section, layer.overlay, onChange = { viewModel.setLayerStyle(it, commit = false) }, onDone = { viewModel.commitTransient(); sheet = null })
+        }
+        Sheet.SOUND -> (selectedClip ?: selectedAudio ?: selectedLayer)?.let { clip ->
+            AudioEffectSheet(clip.audioEffect, onPick = viewModel::setAudioEffect, onDone = { sheet = null })
+        }
+        Sheet.LUT -> (selectedClip ?: selectedLayer)?.let { clip ->
+            LutSheet(clip.color, onChoose = { pickLut() }, onRemove = viewModel::clearLut, onDone = { sheet = null })
+        }
+        Sheet.VOLUME -> (selectedClip ?: selectedAudio ?: selectedLayer)?.let { clip ->
             VolumeSheet(clip.volume, onDismiss = { sheet = null }, onApply = { viewModel.setVolume(it); sheet = null })
         }
-        Sheet.FILTERS -> selectedClip?.let { clip ->
+        Sheet.FILTERS -> (selectedClip ?: selectedLayer)?.let { clip ->
             FilterSheet(
                 initial = clip.color,
                 onChange = { viewModel.setColor(it, commit = false) },
@@ -289,7 +326,7 @@ fun EditorScreen(viewModel: EditorViewModel, onBack: () -> Unit) {
                 onDone = { viewModel.commitTransient(); sheet = null },
             )
         }
-        Sheet.ADJUST -> selectedClip?.let { clip ->
+        Sheet.ADJUST -> (selectedClip ?: selectedLayer)?.let { clip ->
             AdjustSheet(
                 initial = clip.color,
                 onChange = { viewModel.setColor(it, commit = false) },
@@ -382,7 +419,8 @@ private fun Preview(
         else Modifier.fillMaxWidth().aspectRatio(aspect)
         Box(boxModifier.background(Color.Black), contentAlignment = Alignment.Center) {
             if (hasClips) {
-                PlayerSurface(player = viewModel.preview.player, modifier = Modifier.fillMaxSize())
+                val player by viewModel.preview.playerFlow.collectAsStateWithLifecycle()
+                PlayerSurface(player = player, modifier = Modifier.fillMaxSize())
                 TextTouchLayer(
                     project = project,
                     positionUs = positionUs,

@@ -95,6 +95,7 @@ fun Timeline(
     onMoveAudio: (clipId: String, startUs: Long) -> Unit,
     onTrimAudio: (clipId: String, sourceStartUs: Long, sourceEndUs: Long) -> Unit,
     onMoveText: (id: String, startUs: Long) -> Unit,
+    onMoveLayer: (clipId: String, startUs: Long) -> Unit,
     onTrimText: (id: String, startUs: Long, endUs: Long) -> Unit,
     onGestureEnd: () -> Unit,
     onCutTap: (clipIdBefore: String) -> Unit,
@@ -221,6 +222,32 @@ fun Timeline(
 
             val leadPx = with(density) { halfViewport.toPx() }
             val laneWidthPx = leadPx * 2 + maxOf(totalWidthPx, laneEndPx(project, pxPerSecond))
+
+            // Picture-in-picture layers, topmost first.
+            project.tracks.filter { it.kind == com.tonyvid.core.model.TrackKind.OVERLAY }.reversed().forEach { track ->
+                Lane(laneWidthPx) {
+                    track.clips.forEach { clip ->
+                        LaneItem(
+                            startUs = clip.startUs,
+                            durationUs = clip.durationUs,
+                            label = (if (clip.mediaType == MediaType.IMAGE) "Photo layer" else "Video layer") + (clip.name?.let { " · $it" } ?: ""),
+                            color = LayerLaneColor,
+                            selected = selection == Selection(SelectionKind.LAYER, clip.id),
+                            leadPx = leadPx,
+                            pxPerSecond = pxPerSecond,
+                            onTap = { onSelect(Selection(SelectionKind.LAYER, clip.id)) },
+                            onMove = { onMoveLayer(clip.id, snap(it, clip.durationUs)) },
+                            onTrimStart = { newStart ->
+                                onTrimAudio(clip.id, clip.sourceStartUs + ((newStart - clip.startUs) * clip.speed).toLong(), clip.sourceEndUs)
+                            },
+                            onTrimEnd = { newEnd ->
+                                onTrimAudio(clip.id, clip.sourceStartUs, clip.sourceStartUs + ((newEnd - clip.startUs) * clip.speed).toLong())
+                            },
+                            onGestureEnd = onGestureEnd,
+                        )
+                    }
+                }
+            }
 
             // Text lanes: overlapping titles stack on separate rows.
             textRows(project.texts).forEach { row ->
@@ -516,6 +543,7 @@ fun formatClock(us: Long): String {
 private val LaneHeight = 30.dp
 private val TextLaneColor = Color(0xFF7E57C2)
 private val AudioLaneColor = Color(0xFF26A69A)
+private val LayerLaneColor = Color(0xFFEF6C00)
 
 /** Greedy row assignment so overlapping text items don't cover each other. */
 private fun textRows(texts: List<TextItem>): List<List<TextItem>> {
@@ -531,7 +559,7 @@ private fun textRows(texts: List<TextItem>): List<List<TextItem>> {
 private fun laneEndPx(project: Project, pxPerSecond: Float): Float {
     val endUs = maxOf(
         project.texts.maxOfOrNull { it.endUs } ?: 0L,
-        project.audioTracks.flatMap { it.clips }.maxOfOrNull { it.endUs } ?: 0L,
+        project.tracks.filter { it.kind != com.tonyvid.core.model.TrackKind.MAIN }.flatMap { it.clips }.maxOfOrNull { it.endUs } ?: 0L,
     )
     return endUs / MICROS_PER_SECOND.toFloat() * pxPerSecond
 }

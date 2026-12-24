@@ -5,6 +5,7 @@ import androidx.media3.common.PlaybackException
 import androidx.media3.common.Player
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.transformer.CompositionPlayer
+import androidx.media3.effect.MultipleInputVideoGraph
 import com.tonyvid.core.model.Project
 import com.tonyvid.core.model.outputSize
 import kotlinx.coroutines.CoroutineScope
@@ -23,9 +24,20 @@ import kotlinx.coroutines.launch
  * renders at full quality through the same composition mapping.
  */
 @UnstableApi
-class PreviewController(context: Context, private val scope: CoroutineScope) {
+class PreviewController(private val context: Context, private val scope: CoroutineScope) {
 
-    val player: CompositionPlayer = CompositionPlayer.Builder(context).build()
+    /** Video picture-in-picture needs Media3's multi-input pipeline; the player is rebuilt when that changes. */
+    private var multiInput = false
+    // Created in the init block at the end of the class, once the listener and state exist.
+    private val _player: MutableStateFlow<CompositionPlayer>
+    val playerFlow: StateFlow<CompositionPlayer> get() = _player
+    val player: CompositionPlayer get() = _player.value
+
+    private fun createPlayer(multi: Boolean): CompositionPlayer =
+        CompositionPlayer.Builder(context)
+            .apply { if (multi) setVideoGraphFactory(MultipleInputVideoGraph.Factory()) }
+            .build()
+            .also { it.addListener(playerListener) }
 
     private val _positionUs = MutableStateFlow(0L)
     val positionUs: StateFlow<Long> = _positionUs.asStateFlow()
@@ -42,8 +54,7 @@ class PreviewController(context: Context, private val scope: CoroutineScope) {
     private val textStore = TextStore(emptyList())
     private var ticker: Job? = null
 
-    init {
-        player.addListener(object : Player.Listener {
+    private val playerListener = object : Player.Listener {
             override fun onIsPlayingChanged(isPlaying: Boolean) {
                 _isPlaying.value = isPlaying
                 if (isPlaying) startTicker() else stopTicker()
@@ -56,8 +67,7 @@ class PreviewController(context: Context, private val scope: CoroutineScope) {
             override fun onPlayerError(error: PlaybackException) {
                 _error.value = error.message ?: "Playback error"
             }
-        })
-    }
+        }
 
     /** Loads the project, keeping the current position. */
     fun setProject(project: Project) {
@@ -69,8 +79,18 @@ class PreviewController(context: Context, private val scope: CoroutineScope) {
             if (!player.isPlaying) player.experimentalRedrawLastFrame()
             return
         }
+        val needMulti = CompositionFactory.hasVideoLayers(project)
+        if (needMulti != multiInput) {
+            multiInput = needMulti
+            stopTicker()
+            val old = _player.value
+            old.removeListener(playerListener)
+            old.release()
+            _player.value = createPlayer(needMulti)
+            hasComposition = false
+        }
         val size = outputSize(project.canvas.aspectRatio, PREVIEW_SHORT_SIDE)
-        val composition = CompositionFactory.build(project, size, PREVIEW_FRAME_RATE, textStore)
+        val composition = CompositionFactory.build(context, project, size, PREVIEW_FRAME_RATE, textStore)
         durationUs = project.durationUs
         if (composition == null) {
             player.pause()
@@ -148,6 +168,10 @@ class PreviewController(context: Context, private val scope: CoroutineScope) {
     fun release() {
         stopTicker()
         player.release()
+    }
+
+    init {
+        _player = MutableStateFlow(createPlayer(false))
     }
 
     companion object {
