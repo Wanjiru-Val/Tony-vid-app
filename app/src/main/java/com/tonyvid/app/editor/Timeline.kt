@@ -1,0 +1,421 @@
+package com.tonyvid.app.editor
+
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.ScrollState
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.gestures.calculateZoom
+import androidx.compose.foundation.gestures.detectHorizontalDragGestures
+import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.interaction.DragInteraction
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.offset
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.VolumeOff
+import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.derivedStateOf
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableStateMapOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
+import androidx.compose.runtime.withFrameNanos
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.input.pointer.PointerEventPass
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.drawText
+import androidx.compose.ui.text.rememberTextMeasurer
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.unit.IntSize
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import com.tonyvid.app.engine.ThumbnailLoader
+import com.tonyvid.core.model.Clip
+import com.tonyvid.core.model.MICROS_PER_SECOND
+import com.tonyvid.core.model.MediaType
+import com.tonyvid.core.model.Project
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.collectLatest
+import kotlin.math.ceil
+import kotlin.math.floor
+import kotlin.math.max
+import kotlin.math.roundToInt
+
+private val ClipHeight = 56.dp
+private val RulerHeight = 22.dp
+private val HandleWidth = 14.dp
+
+/**
+ * Horizontal timeline with a fixed playhead in the centre. Scrolling moves the playhead
+ * (scrubbing), pinching zooms, tapping a clip selects it, and the handles on a selected clip
+ * trim it.
+ */
+@Composable
+fun Timeline(
+    project: Project,
+    selectedClipId: String?,
+    positionUs: Long,
+    thumbnails: ThumbnailLoader,
+    onSeek: (Long) -> Unit,
+    onScrubbing: (Boolean) -> Unit,
+    onSelect: (String?) -> Unit,
+    onTrim: (clipId: String, sourceStartUs: Long, sourceEndUs: Long) -> Unit,
+    onTrimEnd: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val density = LocalDensity.current
+    val minPxPerSecond = with(density) { 4.dp.toPx() }
+    val maxPxPerSecond = with(density) { 1000.dp.toPx() }
+    var pxPerSecond by remember { mutableFloatStateOf(with(density) { 60.dp.toPx() }) }
+    val scroll = rememberScrollState()
+    var userScrolling by remember { mutableStateOf(false) }
+    val thumbs = remember { mutableStateMapOf<String, ImageBitmap>() }
+
+    val currentPxPerSecond by rememberUpdatedState(pxPerSecond)
+    val currentOnSeek by rememberUpdatedState(onSeek)
+    val currentOnScrubbing by rememberUpdatedState(onScrubbing)
+
+    // A user drag starts scrubbing; it ends once dragging and any fling have stopped.
+    LaunchedEffect(scroll) {
+        scroll.interactionSource.interactions.collect { interaction ->
+            if (interaction is DragInteraction.Start && !userScrolling) {
+                userScrolling = true
+                currentOnScrubbing(true)
+            }
+        }
+    }
+    LaunchedEffect(scroll) {
+        snapshotFlow { scroll.isScrollInProgress }.collectLatest { inProgress ->
+            if (!inProgress && userScrolling) {
+                delay(80) // Bridges the gap between the end of a drag and the start of its fling.
+                userScrolling = false
+                currentOnScrubbing(false)
+            }
+        }
+    }
+    LaunchedEffect(scroll) {
+        snapshotFlow { scroll.value }.collect { value ->
+            if (userScrolling) currentOnSeek((value / currentPxPerSecond * MICROS_PER_SECOND).toLong())
+        }
+    }
+    // Follow playback and external seeks while the user isn't scrolling.
+    LaunchedEffect(positionUs, pxPerSecond, project.durationUs) {
+        if (!userScrolling) {
+            withFrameNanos { } // Let a zoom or edit lay out first, so the new width is known.
+            scroll.scrollTo((positionUs / MICROS_PER_SECOND.toFloat() * pxPerSecond).roundToInt())
+        }
+    }
+
+    BoxWithConstraints(
+        modifier
+            .pointerInput(Unit) {
+                // Two-finger pinch zooms the timeline; the playhead time stays put.
+                awaitEachGesture {
+                    awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
+                    do {
+                        val event = awaitPointerEvent(PointerEventPass.Initial)
+                        if (event.changes.count { it.pressed } >= 2) {
+                            val zoom = event.calculateZoom()
+                            if (zoom != 1f) {
+                                pxPerSecond = (pxPerSecond * zoom).coerceIn(minPxPerSecond, maxPxPerSecond)
+                                event.changes.forEach { it.consume() }
+                            }
+                        }
+                    } while (event.changes.any { it.pressed })
+                }
+            }
+            .pointerInput(Unit) { detectTapGestures { onSelect(null) } },
+    ) {
+        val viewportPx = constraints.maxWidth
+        val halfViewport: Dp = maxWidth / 2
+
+        Column(Modifier.fillMaxSize().horizontalScroll(scroll)) {
+            val totalWidthPx = project.durationUs / MICROS_PER_SECOND.toFloat() * pxPerSecond
+            Row {
+                Spacer(Modifier.width(halfViewport))
+                Ruler(totalWidthPx, pxPerSecond, scroll, viewportPx, with(density) { halfViewport.toPx() })
+                Spacer(Modifier.width(halfViewport))
+            }
+            Row(Modifier.padding(top = 6.dp)) {
+                Spacer(Modifier.width(halfViewport))
+                var clipStartPx = with(density) { halfViewport.toPx() }
+                project.mainTrack.clips.forEach { clip ->
+                    val widthPx = clip.durationUs / MICROS_PER_SECOND.toFloat() * pxPerSecond
+                    ClipBlock(
+                        clip = clip,
+                        widthPx = widthPx,
+                        contentStartPx = clipStartPx,
+                        pxPerSecond = pxPerSecond,
+                        scroll = scroll,
+                        viewportPx = viewportPx,
+                        selected = clip.id == selectedClipId,
+                        thumbs = thumbs,
+                        thumbnails = thumbnails,
+                        onTap = { onSelect(clip.id) },
+                        onTrim = onTrim,
+                        onTrimEnd = onTrimEnd,
+                    )
+                    clipStartPx += widthPx
+                }
+                Spacer(Modifier.width(halfViewport))
+            }
+        }
+
+        // Playhead.
+        Box(
+            Modifier
+                .align(Alignment.TopCenter)
+                .width(2.dp)
+                .fillMaxHeight()
+                .background(Color.White),
+        )
+    }
+}
+
+/** Second marks with labels; the spacing adapts to the zoom level. */
+@Composable
+private fun Ruler(totalWidthPx: Float, pxPerSecond: Float, scroll: ScrollState, viewportPx: Int, leadPx: Float) {
+    val measurer = rememberTextMeasurer()
+    val labelColor = MaterialTheme.colorScheme.onSurfaceVariant
+    val density = LocalDensity.current
+    val widthDp = with(density) { totalWidthPx.toDp() }
+    val minLabelSpacingPx = with(density) { 64.dp.toPx() }
+    val labelStep = listOf(0.5f, 1f, 2f, 5f, 10f, 15f, 30f, 60f, 120f, 300f).firstOrNull { it * pxPerSecond >= minLabelSpacingPx } ?: 600f
+    Canvas(Modifier.width(widthDp).height(RulerHeight)) {
+        // Only draw what is on screen.
+        val visibleStart = (scroll.value - leadPx).coerceAtLeast(0f)
+        val visibleEnd = visibleStart + viewportPx + leadPx
+        val tickStep = labelStep / 5f
+        var i = floor(visibleStart / pxPerSecond / tickStep).toInt()
+        while (true) {
+            val seconds = i * tickStep
+            val x = seconds * pxPerSecond
+            if (x > visibleEnd || x > size.width) break
+            val isLabel = i % 5 == 0
+            drawLine(labelColor, Offset(x, size.height), Offset(x, size.height - if (isLabel) 8.dp.toPx() else 4.dp.toPx()), 1.dp.toPx())
+            if (isLabel) {
+                drawText(measurer, formatRulerTime(seconds), Offset(x + 3.dp.toPx(), 0f), TextStyle(color = labelColor, fontSize = 10.sp))
+            }
+            i++
+        }
+    }
+}
+
+private fun formatRulerTime(seconds: Float): String {
+    val whole = seconds.toInt()
+    val tenths = ((seconds - whole) * 10).roundToInt()
+    return if (seconds < 60 && tenths != 0) "${whole}.${tenths}s" else "%d:%02d".format(whole / 60, whole % 60)
+}
+
+@Composable
+private fun ClipBlock(
+    clip: Clip,
+    widthPx: Float,
+    contentStartPx: Float,
+    pxPerSecond: Float,
+    scroll: ScrollState,
+    viewportPx: Int,
+    selected: Boolean,
+    thumbs: MutableMap<String, ImageBitmap>,
+    thumbnails: ThumbnailLoader,
+    onTap: () -> Unit,
+    onTrim: (String, Long, Long) -> Unit,
+    onTrimEnd: () -> Unit,
+) {
+    val density = LocalDensity.current
+    val heightPx = with(density) { ClipHeight.roundToPx() }
+    val tileWidthPx = heightPx.toFloat()
+    val shape = RoundedCornerShape(6.dp)
+
+    // Thumbnail tiles currently on screen.
+    val visibleTiles by remember(clip, widthPx, contentStartPx, pxPerSecond, viewportPx) {
+        derivedStateOf {
+            val left = scroll.value - contentStartPx
+            val right = left + viewportPx
+            val first = floor(max(0f, left) / tileWidthPx).toInt()
+            val last = ceil(minOf(widthPx, right) / tileWidthPx).toInt() - 1
+            if (last < first) emptyList() else (first..last).map { k ->
+                val timelineUs = ((k + 0.5f) * tileWidthPx / pxPerSecond * MICROS_PER_SECOND).toLong()
+                val sourceUs = clip.sourceStartUs + (timelineUs * clip.speed).toLong()
+                k to thumbKey(clip, sourceUs, heightPx)
+            }
+        }
+    }
+    LaunchedEffect(visibleTiles) {
+        for ((_, key) in visibleTiles) {
+            if (key in thumbs) continue
+            val (uri, timeUs) = parseThumbKey(key)
+            thumbnails.load(uri, clip.mediaType, timeUs, heightPx)?.let { thumbs[key] = it.asImageBitmap() }
+        }
+    }
+
+    val latestClip by rememberUpdatedState(clip)
+    val latestPxPerSecond by rememberUpdatedState(pxPerSecond)
+
+    Box(
+        Modifier
+            .width(with(density) { widthPx.toDp() })
+            .height(ClipHeight)
+            .padding(horizontal = 1.dp)
+            .clip(shape)
+            .background(MaterialTheme.colorScheme.surfaceVariant)
+            .pointerInput(clip.id) { detectTapGestures { onTap() } },
+    ) {
+        Canvas(Modifier.fillMaxSize()) {
+            for ((k, key) in visibleTiles) {
+                val bmp = thumbs[key] ?: continue
+                // Centre-crop each frame into a square tile.
+                val side = minOf(bmp.width, bmp.height)
+                drawImage(
+                    bmp,
+                    srcOffset = IntOffset((bmp.width - side) / 2, (bmp.height - side) / 2),
+                    srcSize = IntSize(side, side),
+                    dstOffset = IntOffset((k * tileWidthPx).roundToInt(), 0),
+                    dstSize = IntSize(tileWidthPx.roundToInt(), heightPx),
+                )
+            }
+        }
+        ClipBadges(clip, Modifier.align(Alignment.BottomStart))
+
+        if (selected) {
+            Box(Modifier.fillMaxSize().border(2.dp, Color.White, shape))
+            TrimHandle(Modifier.align(Alignment.CenterStart))
+            TrimHandle(Modifier.align(Alignment.CenterEnd))
+        }
+    }
+
+    if (selected) {
+        // Drag targets over the clip's edges.
+        TrimHandles(
+            widthPx = widthPx,
+            onDrag = { isStart, totalDx, start0, end0 ->
+                val c = latestClip
+                val deltaUs = (totalDx / latestPxPerSecond * MICROS_PER_SECOND * c.speed).toLong()
+                if (isStart) onTrim(c.id, start0 + deltaUs, end0) else onTrim(c.id, start0, end0 + deltaUs)
+            },
+            sourceRange = { latestClip.sourceStartUs to latestClip.sourceEndUs },
+            onEnd = onTrimEnd,
+        )
+    }
+}
+
+/** The visible edge bar of a selected clip; [TrimHandles] handles the dragging. */
+@Composable
+private fun TrimHandle(modifier: Modifier) {
+    Box(modifier.width(HandleWidth).fillMaxHeight().background(Color.White.copy(alpha = 0.9f)), contentAlignment = Alignment.Center) {
+        Box(Modifier.width(2.dp).height(18.dp).background(Color.Black.copy(alpha = 0.6f), RoundedCornerShape(1.dp)))
+    }
+}
+
+/**
+ * Invisible drag targets laid over the left and right edges of the selected clip. They sit in
+ * the same Row slot as the clip by using a negative offset, so they line up with its edges.
+ */
+@Composable
+private fun TrimHandles(
+    widthPx: Float,
+    onDrag: (isStart: Boolean, totalDx: Float, start0: Long, end0: Long) -> Unit,
+    sourceRange: () -> Pair<Long, Long>,
+    onEnd: () -> Unit,
+) {
+    val density = LocalDensity.current
+    val handlePx = with(density) { (HandleWidth + 10.dp).toPx() }
+    Box(
+        Modifier
+            .width(0.dp)
+            .height(ClipHeight),
+    ) {
+        for (isStart in listOf(true, false)) {
+            var total by remember { mutableFloatStateOf(0f) }
+            var start0 by remember { mutableStateOf(0L) }
+            var end0 by remember { mutableStateOf(0L) }
+            val x = if (isStart) -widthPx else -handlePx
+            Box(
+                Modifier
+                    .offset { IntOffset(x.roundToInt(), 0) }
+                    .width(with(density) { handlePx.toDp() })
+                    .height(ClipHeight)
+                    .pointerInput(isStart) {
+                        detectHorizontalDragGestures(
+                            onDragStart = {
+                                total = 0f
+                                sourceRange().let { (s, e) -> start0 = s; end0 = e }
+                            },
+                            onDragEnd = onEnd,
+                            onDragCancel = onEnd,
+                        ) { change, dx ->
+                            change.consume()
+                            total += dx
+                            onDrag(isStart, total, start0, end0)
+                        }
+                    },
+            )
+        }
+    }
+}
+
+@Composable
+private fun ClipBadges(clip: Clip, modifier: Modifier) {
+    Row(modifier.padding(start = 4.dp, bottom = 3.dp), verticalAlignment = Alignment.CenterVertically) {
+        val style = MaterialTheme.typography.labelSmall
+        val badge = Modifier
+            .background(Color.Black.copy(alpha = 0.55f), RoundedCornerShape(3.dp))
+            .padding(horizontal = 3.dp)
+        Text(formatClock(clip.durationUs), style = style, color = Color.White, modifier = badge)
+        if (clip.speed != 1f) {
+            Spacer(Modifier.width(3.dp))
+            Text("%.2gx".format(clip.speed), style = style, color = Color.White, modifier = badge)
+        }
+        if (clip.volume == 0f && clip.mediaType == MediaType.VIDEO) {
+            Spacer(Modifier.width(3.dp))
+            Icon(Icons.AutoMirrored.Filled.VolumeOff, null, tint = Color.White, modifier = badge.height(14.dp))
+        }
+    }
+}
+
+private fun thumbKey(clip: Clip, sourceUs: Long, heightPx: Int): String {
+    val t = if (clip.mediaType == MediaType.IMAGE) 0 else (sourceUs / 500_000) * 500_000
+    return "${clip.mediaUri}|$t|$heightPx"
+}
+
+private fun parseThumbKey(key: String): Pair<String, Long> {
+    val parts = key.split('|')
+    return parts[0] to parts[1].toLong()
+}
+
+/** m:ss.t */
+fun formatClock(us: Long): String {
+    val tenths = us / 100_000
+    val totalSeconds = tenths / 10
+    return "%d:%02d.%d".format(totalSeconds / 60, totalSeconds % 60, tenths % 10)
+}

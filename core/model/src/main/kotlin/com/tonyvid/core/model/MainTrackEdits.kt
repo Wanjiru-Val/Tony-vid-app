@@ -98,3 +98,15 @@ fun Project.setClipVolume(clipId: String, volume: Float): Project? = updateMain 
     val i = clips.indexOfFirst { it.id == clipId }
     if (i < 0) null else clips.toMutableList().apply { set(i, clips[i].copy(volume = volume.coerceIn(0f, 2f))) }
 }
+
+fun Project.setClipFit(clipId: String, fit: FitMode): Project? = updateMain { clips ->
+    val i = clips.indexOfFirst { it.id == clipId }
+    if (i < 0) null else clips.toMutableList().apply { set(i, clips[i].copy(fit = fit)) }
+}
+
+/** Sets a clip's length on the timeline by moving its out-point. Used for photos. */
+fun Project.setClipDuration(clipId: String, durationUs: Micros): Project? {
+    val clip = mainTrack.clips.firstOrNull { it.id == clipId } ?: return null
+    val sourceLength = (durationUs * clip.speed.toDouble()).toLong()
+    return trimClip(clipId, clip.sourceStartUs, clip.sourceStartUs + sourceLength)
+}

@@ -14,6 +14,7 @@ data class Project(
     val createdAtMs: Long,
     val updatedAtMs: Long,
     val canvas: Canvas = Canvas(),
+    val exportSettings: ExportSettings = ExportSettings(),
     val tracks: List<Track> = listOf(Track(id = MAIN_TRACK_ID, kind = TrackKind.MAIN)),
     val schemaVersion: Int = SCHEMA_VERSION,
 ) {
@@ -86,11 +87,13 @@ data class Clip(
     val mediaUri: String,
     val mediaType: MediaType,
     val sourceDurationUs: Micros,
+    val mimeType: String? = null,
     val sourceStartUs: Micros = 0L,
     val sourceEndUs: Micros = sourceDurationUs,
     val speed: Float = 1f,
     val volume: Float = 1f,
     val reversed: Boolean = false,
+    val fit: FitMode = FitMode.FIT,
 ) {
     init {
         require(sourceStartUs >= 0) { "sourceStartUs must be >= 0" }
@@ -111,5 +114,30 @@ data class Clip(
 
         /** Shortest clip allowed after a trim or split. */
         const val MIN_DURATION_US: Micros = 100_000L
+
+        /** Default on-screen time for a photo. */
+        const val DEFAULT_IMAGE_DURATION_US: Micros = 3 * MICROS_PER_SECOND
+
+        /** Photos have no length of their own; this is the longest a photo clip can be stretched. */
+        const val MAX_IMAGE_DURATION_US: Micros = 600 * MICROS_PER_SECOND
+
+        fun image(id: String, mediaUri: String, mimeType: String? = null) = Clip(
+            id = id,
+            mediaUri = mediaUri,
+            mediaType = MediaType.IMAGE,
+            mimeType = mimeType,
+            sourceDurationUs = MAX_IMAGE_DURATION_US,
+            sourceEndUs = DEFAULT_IMAGE_DURATION_US,
+        )
     }
+}
+
+/** How a clip sits in the canvas when their shapes differ. */
+@Serializable
+enum class FitMode {
+    /** Show the whole picture; the canvas background fills the rest. */
+    FIT,
+
+    /** Fill the canvas, cropping the edges of the picture. */
+    FILL,
 }
