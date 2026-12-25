@@ -48,6 +48,9 @@ class PreviewController(private val context: Context, private val scope: Corouti
     private val _error = MutableStateFlow<String?>(null)
     val error: StateFlow<String?> = _error.asStateFlow()
 
+    /** Light stand-in copies of 4K/8K clips, used only by the preview. */
+    val proxies = ProxyManager(context, scope)
+
     private var hasComposition = false
     private var durationUs = 0L
     private var lastProject: Project? = null
@@ -71,6 +74,7 @@ class PreviewController(private val context: Context, private val scope: Corouti
 
     /** Loads the project, keeping the current position. */
     fun setProject(project: Project) {
+        proxies.ensure(project)
         val last = lastProject
         lastProject = project
         textStore.set(project.texts)
@@ -90,7 +94,7 @@ class PreviewController(private val context: Context, private val scope: Corouti
             hasComposition = false
         }
         val size = outputSize(project.canvas.aspectRatio, PREVIEW_SHORT_SIDE)
-        val composition = CompositionFactory.build(context, project, size, PREVIEW_FRAME_RATE, textStore)
+        val composition = CompositionFactory.build(context, project, size, PREVIEW_FRAME_RATE, textStore, uriOf = proxies::uriFor)
         durationUs = project.durationUs
         if (composition == null) {
             player.pause()
@@ -106,6 +110,13 @@ class PreviewController(private val context: Context, private val scope: Corouti
         player.playWhenReady = wasPlaying
         hasComposition = true
         _positionUs.value = startUs
+    }
+
+    /** Reloads the current project, e.g. when a stand-in copy becomes ready. */
+    fun reload() {
+        val p = lastProject ?: return
+        lastProject = null
+        setProject(p)
     }
 
     private fun onlyTextContentChanged(a: Project, b: Project): Boolean =

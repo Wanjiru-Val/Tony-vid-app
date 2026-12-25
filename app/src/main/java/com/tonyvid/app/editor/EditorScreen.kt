@@ -243,6 +243,15 @@ fun EditorScreen(viewModel: EditorViewModel, onBack: () -> Unit) {
                     .aspectRatio((project.canvas.aspectRatio.width.toFloat() / project.canvas.aspectRatio.height).coerceAtLeast(1.2f))
                     .heightIn(max = (androidx.compose.ui.platform.LocalConfiguration.current.screenHeightDp * 0.45f).dp),
             )
+            val proxiesPending by viewModel.preview.proxies.pending.collectAsStateWithLifecycle()
+            if (proxiesPending > 0) {
+                Text(
+                    "Making a light copy of 4K footage for a smoother preview ($proxiesPending left). Export uses the originals.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = Palette.muted,
+                    modifier = Modifier.padding(horizontal = Space.l),
+                )
+            }
             Transport(
                 positionUs = positionUs,
                 durationUs = project.durationUs,

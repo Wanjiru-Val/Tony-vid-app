@@ -47,6 +47,8 @@ object CompositionFactory {
         frameRate: Int,
         textStore: TextStore? = null,
         keepHdr: Boolean = false,
+        /** Where to read each clip's media; the preview swaps in lighter stand-in copies here. */
+        uriOf: (Clip) -> String = { it.mediaUri },
     ): Composition? {
         val clips = project.mainTrack.clips
         if (clips.isEmpty()) return null
@@ -56,7 +58,7 @@ object CompositionFactory {
         val mainTrack = project.mainTrack
         val items = clips.mapIndexed { i, clip ->
             val gain = gainPlan(clip, mainTrack.volume, starts[i], voice, project.ducking.level)
-            editedItem(clip, project, outputSize, frameRate, gain, removeAudio = mainTrack.muted)
+            editedItem(clip, project, outputSize, frameRate, gain, removeAudio = mainTrack.muted, uriOf = uriOf)
         }
         // Video layers come first: Media3 draws its first input on top. Topmost layer first.
         val videoLayers = project.overlayTracks.filter { !it.muted }
@@ -64,12 +66,12 @@ object CompositionFactory {
             .filter { it.isNotEmpty() }
             .reversed()
         val sequences = mutableListOf<EditedMediaItemSequence>()
-        videoLayers.forEach { layer -> sequences += layerSequence(layer, project, outputSize, frameRate) }
+        videoLayers.forEach { layer -> sequences += layerSequence(layer, project, outputSize, frameRate, uriOf) }
         // An audio+video sequence fills photos and muted clips with silence.
         sequences += EditedMediaItemSequence.withAudioAndVideoFrom(items)
         project.audioTracks.filter { !it.muted }.forEach { track ->
             val duck = if (track.isVoice) emptyList() else voice
-            audioSequence(project.audioClipsWithinDuration(track), project.durationUs) { clip ->
+            audioSequence(project.audioClipsWithinDuration(track), project.durationUs, uriOf) { clip ->
                 gainPlan(clip, track.volume, clip.startUs, duck, project.ducking.level)
             }?.let { sequences += it }
         }
@@ -110,13 +112,13 @@ object CompositionFactory {
         project.overlayTracks.any { t -> !t.muted && t.clips.any { it.mediaType == MediaType.VIDEO && it.startUs < project.durationUs } }
 
     /** One video layer: its clips at their positions, sized and keyed, with gaps between. */
-    private fun layerSequence(clips: List<Clip>, project: Project, outputSize: PixelSize, frameRate: Int): EditedMediaItemSequence {
+    private fun layerSequence(clips: List<Clip>, project: Project, outputSize: PixelSize, frameRate: Int, uriOf: (Clip) -> String): EditedMediaItemSequence {
         val builder = EditedMediaItemSequence.Builder(setOf(C.TRACK_TYPE_AUDIO, C.TRACK_TYPE_VIDEO))
         var cursor = 0L
         for (clip in clips.sortedBy { it.startUs }) {
             if (clip.startUs > cursor) builder.addGap(clip.startUs - cursor)
             val mediaItem = MediaItem.Builder()
-                .setUri(Uri.parse(clip.mediaUri))
+                .setUri(Uri.parse(uriOf(clip)))
                 .apply { clip.mimeType?.let { setMimeType(it) } }
                 .setClippingConfiguration(
                     MediaItem.ClippingConfiguration.Builder().setStartPositionUs(clip.sourceStartUs).setEndPositionUs(clip.sourceEndUs).build(),
@@ -149,13 +151,13 @@ object CompositionFactory {
     }
 
     /** One audio track as an audio-only sequence: clips at their positions with silence between. */
-    private fun audioSequence(clips: List<Clip>, projectDurationUs: Long, gain: (Clip) -> GainPlan): EditedMediaItemSequence? {
+    private fun audioSequence(clips: List<Clip>, projectDurationUs: Long, uriOf: (Clip) -> String, gain: (Clip) -> GainPlan): EditedMediaItemSequence? {
         if (clips.isEmpty()) return null
         val builder = EditedMediaItemSequence.Builder(setOf(C.TRACK_TYPE_AUDIO))
         var cursor = 0L
         for (clip in clips.sortedBy { it.startUs }) {
             if (clip.startUs > cursor) builder.addGap(clip.startUs - cursor)
-            builder.addItem(audioItem(clip, gain(clip)))
+            builder.addItem(audioItem(clip, gain(clip), uriOf))
             cursor = maxOf(cursor, clip.startUs) + clip.durationUs
         }
         // Pad to the end so every sequence is the same length as the video.
@@ -163,9 +165,9 @@ object CompositionFactory {
         return builder.build()
     }
 
-    private fun audioItem(clip: Clip, gain: GainPlan): EditedMediaItem {
+    private fun audioItem(clip: Clip, gain: GainPlan, uriOf: (Clip) -> String): EditedMediaItem {
         val mediaItem = MediaItem.Builder()
-            .setUri(Uri.parse(clip.mediaUri))
+            .setUri(Uri.parse(uriOf(clip)))
             .apply { clip.mimeType?.let { setMimeType(it) } }
             .setClippingConfiguration(
                 MediaItem.ClippingConfiguration.Builder()
@@ -198,8 +200,9 @@ object CompositionFactory {
         frameRate: Int,
         gain: GainPlan,
         removeAudio: Boolean,
+        uriOf: (Clip) -> String,
     ): EditedMediaItem {
-        val uri = Uri.parse(clip.mediaUri)
+        val uri = Uri.parse(uriOf(clip))
         val builder = when (clip.mediaType) {
             MediaType.IMAGE -> {
                 val mediaItem = MediaItem.Builder()

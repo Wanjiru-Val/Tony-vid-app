@@ -152,6 +152,10 @@ class EditorViewModel(private val app: Application, private val projectId: Strin
             publish(project)
             preview.setProject(project)
         }
+        // Swap stand-in copies into the preview as they become ready.
+        viewModelScope.launch {
+            preview.proxies.ready.collect { n -> if (n > 0 && !preview.isPlaying.value) preview.reload() }
+        }
         viewModelScope.launch {
             ExportManager.state.collect { s ->
                 val mapped = when (s) {
