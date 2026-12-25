@@ -259,3 +259,51 @@ fun VoiceoverSheet(recording: Boolean, elapsedUs: Long, onStart: () -> Unit, onS
         Box(Modifier.height(8.dp).background(Color.Transparent, CircleShape))
     }
 }
+
+/** Beat sync: mark the music's beats on the timeline, then line the cuts up with them. */
+@Composable
+fun BeatSheet(
+    info: com.tonyvid.app.engine.AudioInfo?,
+    markerCount: Int,
+    onMark: (Int) -> Unit,
+    onFit: () -> Unit,
+    onClear: () -> Unit,
+    onDone: () -> Unit,
+) {
+    PanelSheet("Beats", onDone) {
+        when {
+            info == null -> Text("Listening to this track for its beat…", style = MaterialTheme.typography.bodyMedium, color = com.tonyvid.app.ui.theme.Palette.ink2)
+            info.beatsUs.isEmpty() -> Text("No steady beat found in this track.", style = MaterialTheme.typography.bodyMedium)
+            else -> {
+                val bpm = com.tonyvid.core.model.AudioAnalysis.bpm(info.beatsUs)
+                Row(horizontalArrangement = Arrangement.spacedBy(24.dp)) {
+                    Column {
+                        Text("Tempo", style = MaterialTheme.typography.labelSmall, color = com.tonyvid.app.ui.theme.Palette.muted)
+                        Text("${bpm.roundToInt()} BPM", style = com.tonyvid.app.ui.theme.TextStyles.timecode)
+                    }
+                    Column {
+                        Text("Markers", style = MaterialTheme.typography.labelSmall, color = com.tonyvid.app.ui.theme.Palette.muted)
+                        Text("$markerCount", style = com.tonyvid.app.ui.theme.TextStyles.timecode)
+                    }
+                }
+                SectionLabel("Mark")
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    OutlinedButton(onClick = { onMark(1) }, modifier = Modifier.weight(1f)) { Text("Every beat") }
+                    OutlinedButton(onClick = { onMark(2) }, modifier = Modifier.weight(1f)) { Text("Every 2nd") }
+                    OutlinedButton(onClick = { onMark(4) }, modifier = Modifier.weight(1f)) { Text("Every bar") }
+                }
+                SectionLabel("Cut to the beat")
+                Text(
+                    "Each clip is shortened or stretched so it ends on the next marker. Photos stretch; videos only shorten.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = com.tonyvid.app.ui.theme.Palette.ink2,
+                )
+                Spacer(Modifier.height(8.dp))
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    OutlinedButton(onClick = onClear, modifier = Modifier.weight(1f), enabled = markerCount > 0) { Text("Clear markers") }
+                    Button(onClick = onFit, modifier = Modifier.weight(1f), enabled = markerCount > 0) { Text("Fit clips") }
+                }
+            }
+        }
+    }
+}

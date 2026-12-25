@@ -28,6 +28,7 @@ import androidx.compose.material.icons.automirrored.outlined.Undo
 import androidx.compose.material.icons.outlined.AddPhotoAlternate
 import androidx.compose.material.icons.outlined.AutoAwesome
 import androidx.compose.material.icons.outlined.Animation
+import androidx.compose.material.icons.outlined.Timeline
 import androidx.compose.material.icons.outlined.Palette
 import androidx.compose.material.icons.outlined.ClosedCaption
 import androidx.compose.material.icons.outlined.Dashboard
@@ -113,7 +114,7 @@ import com.tonyvid.core.model.FitMode
 import com.tonyvid.core.model.MediaType
 import com.tonyvid.core.model.Project
 
-private enum class Sheet { SPEED, VOLUME, CANVAS, PHOTO_DURATION, EXPORT, FILTERS, ADJUST, FADE, TEXT, TRANSITION, MOTION, SLIP, MIXER, VOICEOVER, PLACEMENT, CHROMA, MASK, SOUND, LUT, CAPTIONS, EFFECTS, ANIMATION, TEXT_STYLES }
+private enum class Sheet { SPEED, VOLUME, CANVAS, PHOTO_DURATION, EXPORT, FILTERS, ADJUST, FADE, TEXT, TRANSITION, MOTION, SLIP, MIXER, VOICEOVER, PLACEMENT, CHROMA, MASK, SOUND, LUT, CAPTIONS, EFFECTS, ANIMATION, TEXT_STYLES, BEATS }
 
 @UnstableApi
 @OptIn(ExperimentalMaterial3Api::class)
@@ -199,6 +200,7 @@ fun EditorScreen(viewModel: EditorViewModel, onBack: () -> Unit) {
     val selectedEffect = state.selectedEffect
     val favourites by viewModel.favourites.collectAsStateWithLifecycle()
     val fxPreviews by viewModel.fxPreviews.collectAsStateWithLifecycle()
+    val audioInfo by viewModel.audioInfo.collectAsStateWithLifecycle()
     LaunchedEffect(sheet) { if (sheet == Sheet.EFFECTS) viewModel.loadFxPreviews() }
 
     Scaffold(
@@ -266,6 +268,7 @@ fun EditorScreen(viewModel: EditorViewModel, onBack: () -> Unit) {
                 onMoveLayer = viewModel::moveLayerTransient,
                 onMoveEffect = viewModel::moveEffectTransient,
                 onTrimEffect = viewModel::trimEffectTransient,
+                waveforms = audioInfo.mapValues { it.value.peaks },
                 onTrimText = viewModel::trimTextTransient,
                 onGestureEnd = viewModel::commitTransient,
                 onCutTap = { clipId -> viewModel.selectCut(clipId); sheet = Sheet.TRANSITION },
@@ -314,6 +317,7 @@ fun EditorScreen(viewModel: EditorViewModel, onBack: () -> Unit) {
                     T(Icons.Outlined.ContentCut, "Split", true, split),
                     T(Icons.AutoMirrored.Outlined.VolumeUp, "Volume", true) { sheet = Sheet.VOLUME },
                     T(Icons.Outlined.GraphicEq, "Fade", true) { sheet = Sheet.FADE },
+                    T(Icons.Outlined.Timeline, "Beats", true) { sheet = Sheet.BEATS },
                     T(Icons.Outlined.Equalizer, "Sound fx", true) { sheet = Sheet.SOUND },
                     T(Icons.Outlined.Delete, "Delete", true, viewModel::deleteSelected),
                 )))
@@ -452,6 +456,16 @@ fun EditorScreen(viewModel: EditorViewModel, onBack: () -> Unit) {
                     if (type == null) viewModel.setTransition(null, all) else viewModel.applyTransition(type, duration, all)
                 },
                 onToggleFavourite = viewModel::toggleFavourite,
+                onDone = { sheet = null },
+            )
+        }
+        Sheet.BEATS -> selectedAudio?.let { clip ->
+            BeatSheet(
+                info = audioInfo[clip.mediaUri],
+                markerCount = project?.markers?.size ?: 0,
+                onMark = viewModel::markBeats,
+                onFit = viewModel::fitClipsToBeats,
+                onClear = viewModel::clearMarkers,
                 onDone = { sheet = null },
             )
         }

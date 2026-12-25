@@ -107,6 +107,7 @@ fun Timeline(
     onMoveLayer: (clipId: String, startUs: Long) -> Unit,
     onMoveEffect: (id: String, startUs: Long) -> Unit,
     onTrimEffect: (id: String, startUs: Long, endUs: Long) -> Unit,
+    waveforms: Map<String, FloatArray> = emptyMap(),
     onTrimText: (id: String, startUs: Long, endUs: Long) -> Unit,
     onGestureEnd: () -> Unit,
     onCutTap: (clipIdBefore: String) -> Unit,
@@ -315,6 +316,7 @@ fun Timeline(
                             durationUs = clip.durationUs,
                             label = clip.name ?: "Audio",
                             icon = if (track.isVoice) Icons.Outlined.Mic else Icons.Outlined.MusicNote,
+                            waveform = waveforms[clip.mediaUri]?.let { Waveform(it, clip.sourceStartUs, clip.speed) },
                             color = AudioLaneColor,
                             selected = selection == Selection(SelectionKind.AUDIO, clip.id),
                             leadPx = leadPx,
@@ -632,6 +634,7 @@ private fun LaneItem(
     leadPx: Float,
     pxPerSecond: Float,
     muted: Boolean = false,
+    waveform: Waveform? = null,
     onTap: () -> Unit,
     onMove: (Long) -> Unit,
     onTrimStart: (Long) -> Unit,
@@ -676,6 +679,22 @@ private fun LaneItem(
                 },
             ),
     ) {
+        if (waveform != null) {
+            // The clip's sound as bars, mapped from timeline to source time.
+            androidx.compose.foundation.Canvas(Modifier.matchParentSize()) {
+                val step = 3.dp.toPx()
+                val barW = 2.dp.toPx()
+                val mid = size.height / 2
+                var x = 0f
+                while (x < size.width) {
+                    val sourceUs = waveform.sourceStartUs + (x / pxPerSecond * MICROS_PER_SECOND * waveform.speed).toLong()
+                    val peak = waveform.peaks.getOrElse((sourceUs / com.tonyvid.app.engine.AudioInfo.BUCKET_US).toInt()) { 0f }
+                    val h = (peak * size.height * 0.85f).coerceAtLeast(1f)
+                    drawRect(Palette.ink2.copy(alpha = 0.32f), topLeft = androidx.compose.ui.geometry.Offset(x, mid - h / 2), size = androidx.compose.ui.geometry.Size(barW, h))
+                    x += step
+                }
+            }
+        }
         Row(
             Modifier.align(Alignment.CenterStart).padding(horizontal = if (selected) HandleWidth + 4.dp else 8.dp),
             verticalAlignment = Alignment.CenterVertically,
@@ -745,3 +764,6 @@ private fun snapRaw(startUs: Long, durationUs: Long, points: List<Long>, thresho
         else -> startUs
     }
 }
+
+/** Waveform peaks for an audio clip, plus where its trimmed range starts and its speed. */
+class Waveform(val peaks: FloatArray, val sourceStartUs: Long, val speed: Float)

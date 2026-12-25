@@ -25,6 +25,8 @@ import com.tonyvid.core.model.Micros
 import com.tonyvid.core.model.Project
 import com.tonyvid.core.model.TextItem
 import com.tonyvid.core.model.addEffect
+import com.tonyvid.core.model.addBeatMarkers
+import com.tonyvid.core.model.fitClipsToMarkers
 import com.tonyvid.core.model.setAnimations
 import com.tonyvid.core.model.duplicateEffect
 import com.tonyvid.core.model.moveEffect
@@ -211,6 +213,7 @@ class EditorViewModel(private val app: Application, private val projectId: Strin
             }
             s.copy(project = project, canUndo = h?.canUndo == true, canRedo = h?.canRedo == true, selection = sel)
         }
+        analyseAudio(project)
     }
 
     private fun scheduleSaveAndPreview(project: Project) {
@@ -846,6 +849,44 @@ class EditorViewModel(private val app: Application, private val projectId: Strin
         edit { it.editText(id) { t -> preset.applyTo(t) } }
         current?.texts?.firstOrNull { it.id == id }?.let { playFrom(it.startUs) }
     }
+
+    // Sound analysis: waveforms on audio tracks and beat times.
+    private val analyzer = com.tonyvid.app.engine.AudioAnalyzer(app)
+    private val _audioInfo = MutableStateFlow<Map<String, com.tonyvid.app.engine.AudioInfo>>(emptyMap())
+    val audioInfo: StateFlow<Map<String, com.tonyvid.app.engine.AudioInfo>> = _audioInfo.asStateFlow()
+    private val analysing = mutableSetOf<String>()
+
+    /** Analyses any audio clips not yet analysed, one at a time in the background. */
+    private fun analyseAudio(project: Project) {
+        val uris = project.audioTracks.flatMap { t -> t.clips.map { it.mediaUri } }.distinct()
+            .filter { it !in _audioInfo.value && it !in analysing }
+        uris.forEach { uri ->
+            analysing += uri
+            viewModelScope.launch {
+                analyzer.analyse(uri)?.let { info -> _audioInfo.update { it + (uri to info) } }
+                analysing -= uri
+            }
+        }
+    }
+
+    /** Puts markers on the selected audio clip's beats (every beat, or every 2nd or 4th). */
+    fun markBeats(every: Int) {
+        val clip = _state.value.selectedAudio ?: return
+        val info = _audioInfo.value[clip.mediaUri] ?: run {
+            showMessage("Still listening for the beat. Try again in a moment.")
+            return
+        }
+        if (info.beatsUs.isEmpty()) {
+            showMessage("No clear beat found in this audio.")
+            return
+        }
+        edit { it.addBeatMarkers(clip, info.beatsUs, every) }
+        showMessage("Beat markers added. Tap Fit clips to make cuts land on them.")
+    }
+
+    fun fitClipsToBeats() = edit("Add beat markers first.") { it.fitClipsToMarkers() }
+
+    fun clearMarkers() = edit("There are no markers.") { p -> if (p.markers.isEmpty()) null else p.copy(markers = emptyList()) }
 
     private fun playFrom(timeUs: Micros) {
         viewModelScope.launch {
