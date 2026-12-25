@@ -25,6 +25,7 @@ import com.tonyvid.app.ui.theme.AppTheme
 
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
+        com.tonyvid.app.data.CrashReporter.install(this)
         enableEdgeToEdge()
         super.onCreate(savedInstanceState)
         setContent {

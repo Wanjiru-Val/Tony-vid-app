@@ -141,17 +141,20 @@ feature/export/      Export settings and progress
 | M5 | AI (P4) | Auto-captions and people background removal, offline |
 | M6 | Templates and library (P5) | Save/reuse templates; in-app asset manager for own fonts, LUTs, stickers, music |
 
-## 7. Status (end of first build pass)
+## 7. Status
 
-| Milestone | State |
+| Area | State |
 |---|---|
-| M0–M2 | Done |
-| M3 | Done, except cross-dissolve/slide/wipe transitions (need two clips on screen at once; dips, flash, zoom and blur are in), speed curves, beat markers |
-| M4 | Done: photo layers, video layers (experimental), chroma key, masks, LUTs, sound clean-up, HDR export. Not done: blend modes (Media3's compositor only does normal blending), reverse playback, proxies |
-| M5 | Auto-captions done (Android on-device recogniser, word timing on Android 14+). Background removal not done |
-| M6 | Templates, font library and LUT library done |
+| M0–M6 | Done, except the items below |
+| Redesign | Done (see DESIGN.md) |
+| Effects and transitions libraries | 31 effects, 16 transitions, previews from your footage, favourites |
+| CapCut-style essentials | Clip animations, speed ramps, text styles, voice effects, export presets |
+| Beat sync | Waveforms, tempo and beat detection, fit clips to beats |
+| Performance | 5 MB release build; stand-in copies for 4K/8K preview |
+| Testing support | Off-device screenshots; crash report with Share on next launch |
+| Not done | Cross-dissolve/slide transitions (need two clips on screen at once), reverse playback, blend modes, background removal |
 
-Nothing has been run on a phone yet: every feature compiles and passes unit tests, but needs checking on the S23 Ultra.
+Nothing has been run on a phone yet; every feature compiles and passes unit tests, but needs checking on the S23 Ultra.
 
 ## 8. Risks
 - **`CompositionPlayer` maturity.** Media3's multi-track preview API is still marked experimental. If it falls short, we write our own GL preview renderer that reuses the same effect shaders. This is the biggest technical risk and is tested first in M1.

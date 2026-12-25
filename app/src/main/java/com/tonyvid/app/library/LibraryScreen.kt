@@ -126,7 +126,10 @@ fun LibraryScreen(
                 CircularProgressIndicator()
             }
 
-            projects.isEmpty() -> EmptyLibrary(Modifier.fillMaxSize().padding(padding))
+            projects.isEmpty() -> Column(Modifier.fillMaxSize().padding(padding)) {
+                CrashCard()
+                EmptyLibrary(Modifier.fillMaxSize())
+            }
 
             else -> LazyColumn(
                 contentPadding = PaddingValues(
@@ -136,6 +139,7 @@ fun LibraryScreen(
                 ),
                 verticalArrangement = Arrangement.spacedBy(Space.l),
             ) {
+                item { CrashCard() }
                 items(projects, key = { it.id }) { project ->
                     ProjectCard(
                         project = project,
@@ -296,5 +300,32 @@ private fun formatDate(ms: Long): String {
         days == 1 -> "Yesterday"
         days < 7 -> "$days days ago"
         else -> java.text.SimpleDateFormat("d MMM", java.util.Locale.getDefault()).format(Date(ms))
+    }
+}
+
+/** Shown after the app closed unexpectedly: lets the user share what went wrong. */
+@Composable
+private fun CrashCard() {
+    val context = androidx.compose.ui.platform.LocalContext.current
+    var report by remember { mutableStateOf(com.tonyvid.app.data.CrashReporter.lastReport(context)) }
+    val text = report ?: return
+    Column(
+        Modifier
+            .fillMaxWidth()
+            .padding(horizontal = Space.l)
+            .background(Palette.surface2, RoundedCornerShape(Radius.card))
+            .padding(Space.l),
+    ) {
+        Text("The app closed unexpectedly last time.", style = MaterialTheme.typography.titleMedium, color = Palette.ink)
+        Spacer(Modifier.height(Space.xs))
+        Text("Sharing the report helps get it fixed. It only holds technical details, no videos.", style = MaterialTheme.typography.bodySmall, color = Palette.ink2)
+        Spacer(Modifier.height(Space.m))
+        Row(horizontalArrangement = Arrangement.spacedBy(Space.s)) {
+            TextButton(onClick = {
+                val send = android.content.Intent(android.content.Intent.ACTION_SEND).setType("text/plain").putExtra(android.content.Intent.EXTRA_TEXT, text)
+                context.startActivity(android.content.Intent.createChooser(send, "Share crash report"))
+            }) { Text("Share report", color = Palette.ink) }
+            TextButton(onClick = { com.tonyvid.app.data.CrashReporter.clear(context); report = null }) { Text("Dismiss", color = Palette.ink2) }
+        }
     }
 }
