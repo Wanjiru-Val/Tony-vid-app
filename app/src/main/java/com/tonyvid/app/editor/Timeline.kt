@@ -26,7 +26,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.VolumeOff
+import androidx.compose.material.icons.automirrored.outlined.VolumeOff
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -66,6 +66,14 @@ import com.tonyvid.core.model.MICROS_PER_SECOND
 import com.tonyvid.core.model.MediaType
 import com.tonyvid.core.model.Project
 import com.tonyvid.core.model.TextItem
+import com.tonyvid.app.ui.theme.Palette
+import com.tonyvid.app.ui.theme.TextStyles
+import androidx.compose.foundation.layout.size
+import androidx.compose.material.icons.outlined.ClosedCaption
+import androidx.compose.material.icons.outlined.Layers
+import androidx.compose.material.icons.outlined.Mic
+import androidx.compose.material.icons.outlined.MusicNote
+import androidx.compose.material.icons.outlined.TextFields
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.collectLatest
 import kotlin.math.ceil
@@ -116,16 +124,15 @@ fun Timeline(
         (project.mainTrack.startTimesUs() + project.durationUs + project.markers + positionUs + 0L).distinct()
     }
     val snapThresholdUs = (with(density) { 10.dp.toPx() } / pxPerSecond * MICROS_PER_SECOND).toLong()
+    val haptic = androidx.compose.ui.platform.LocalHapticFeedback.current
+    var lastSnap by remember { mutableStateOf<Long?>(null) }
     fun snap(startUs: Long, durationUs: Long): Long {
-        val bestStart = snapPoints.minByOrNull { kotlin.math.abs(it - startUs) }
-        val bestEnd = snapPoints.minByOrNull { kotlin.math.abs(it - (startUs + durationUs)) }
-        val dStart = bestStart?.let { kotlin.math.abs(it - startUs) } ?: Long.MAX_VALUE
-        val dEnd = bestEnd?.let { kotlin.math.abs(it - (startUs + durationUs)) } ?: Long.MAX_VALUE
-        return when {
-            dStart <= snapThresholdUs && dStart <= dEnd -> bestStart!!
-            dEnd <= snapThresholdUs -> bestEnd!! - durationUs
-            else -> startUs
+        val snapped = snapRaw(startUs, durationUs, snapPoints, snapThresholdUs)
+        if (snapped != startUs && snapped != lastSnap) {
+            haptic.performHapticFeedback(androidx.compose.ui.hapticfeedback.HapticFeedbackType.TextHandleMove)
         }
+        lastSnap = if (snapped != startUs) snapped else null
+        return snapped
     }
 
     val currentPxPerSecond by rememberUpdatedState(pxPerSecond)
@@ -230,7 +237,8 @@ fun Timeline(
                         LaneItem(
                             startUs = clip.startUs,
                             durationUs = clip.durationUs,
-                            label = (if (clip.mediaType == MediaType.IMAGE) "Photo layer" else "Video layer") + (clip.name?.let { " · $it" } ?: ""),
+                            label = clip.name ?: if (clip.mediaType == MediaType.IMAGE) "Photo layer" else "Video layer",
+                            icon = Icons.Outlined.Layers,
                             color = LayerLaneColor,
                             selected = selection == Selection(SelectionKind.LAYER, clip.id),
                             leadPx = leadPx,
@@ -257,6 +265,7 @@ fun Timeline(
                             startUs = item.startUs,
                             durationUs = item.durationUs,
                             label = item.text.lineSequence().firstOrNull().orEmpty().ifBlank { "Text" },
+                            icon = if (item.isCaption) Icons.Outlined.ClosedCaption else Icons.Outlined.TextFields,
                             color = TextLaneColor,
                             selected = selection == Selection(SelectionKind.TEXT, item.id),
                             leadPx = leadPx,
@@ -279,6 +288,7 @@ fun Timeline(
                             startUs = clip.startUs,
                             durationUs = clip.durationUs,
                             label = clip.name ?: "Audio",
+                            icon = if (track.isVoice) Icons.Outlined.Mic else Icons.Outlined.MusicNote,
                             color = AudioLaneColor,
                             selected = selection == Selection(SelectionKind.AUDIO, clip.id),
                             leadPx = leadPx,
@@ -299,13 +309,22 @@ fun Timeline(
             }
         }
 
-        // Playhead.
+        // Playhead: the app's signature, an amber line with its timecode riding on top.
         Box(
             Modifier
                 .align(Alignment.TopCenter)
                 .width(2.dp)
                 .fillMaxHeight()
-                .background(Color.White),
+                .background(Palette.amber),
+        )
+        Text(
+            formatClock(positionUs),
+            style = TextStyles.timecodeSmall,
+            color = Palette.onAmber,
+            modifier = Modifier
+                .align(Alignment.TopCenter)
+                .background(Palette.amber, RoundedCornerShape(4.dp))
+                .padding(horizontal = 6.dp, vertical = 2.dp),
         )
     }
 }
@@ -314,7 +333,7 @@ fun Timeline(
 @Composable
 private fun Ruler(totalWidthPx: Float, pxPerSecond: Float, scroll: ScrollState, viewportPx: Int, leadPx: Float, markers: List<Long>) {
     val measurer = rememberTextMeasurer()
-    val labelColor = MaterialTheme.colorScheme.onSurfaceVariant
+    val labelColor = Palette.muted
     val density = LocalDensity.current
     val widthDp = with(density) { totalWidthPx.toDp() }
     val minLabelSpacingPx = with(density) { 64.dp.toPx() }
@@ -332,12 +351,12 @@ private fun Ruler(totalWidthPx: Float, pxPerSecond: Float, scroll: ScrollState, 
             val isLabel = i % 5 == 0
             drawLine(labelColor, Offset(x, size.height), Offset(x, size.height - if (isLabel) 8.dp.toPx() else 4.dp.toPx()), 1.dp.toPx())
             if (isLabel) {
-                drawText(measurer, formatRulerTime(seconds), Offset(x + 3.dp.toPx(), 0f), TextStyle(color = labelColor, fontSize = 10.sp))
+                drawText(measurer, formatRulerTime(seconds), Offset(x + 3.dp.toPx(), 0f), TextStyles.timecodeSmall.copy(color = labelColor))
             }
             i++
         }
         // Markers: small downward triangles.
-        val markerColor = Color(0xFFF5C542)
+        val markerColor = Palette.ink2
         for (m in markers) {
             val x = m / MICROS_PER_SECOND.toFloat() * pxPerSecond
             val path = androidx.compose.ui.graphics.Path().apply {
@@ -428,7 +447,7 @@ private fun ClipBlock(
         ClipBadges(clip, Modifier.align(Alignment.BottomStart))
 
         if (selected) {
-            Box(Modifier.fillMaxSize().border(2.dp, Color.White, shape))
+            Box(Modifier.fillMaxSize().border(2.dp, Palette.amber, shape))
             TrimHandle(Modifier.align(Alignment.CenterStart))
             TrimHandle(Modifier.align(Alignment.CenterEnd))
         }
@@ -452,8 +471,8 @@ private fun ClipBlock(
 /** The visible edge bar of a selected clip; [TrimHandles] handles the dragging. */
 @Composable
 private fun TrimHandle(modifier: Modifier) {
-    Box(modifier.width(HandleWidth).fillMaxHeight().background(Color.White.copy(alpha = 0.9f)), contentAlignment = Alignment.Center) {
-        Box(Modifier.width(2.dp).height(18.dp).background(Color.Black.copy(alpha = 0.6f), RoundedCornerShape(1.dp)))
+    Box(modifier.width(HandleWidth).fillMaxHeight().background(Palette.amber), contentAlignment = Alignment.Center) {
+        Box(Modifier.width(2.dp).height(18.dp).background(Palette.onAmber.copy(alpha = 0.7f), RoundedCornerShape(1.dp)))
     }
 }
 
@@ -509,16 +528,16 @@ private fun ClipBadges(clip: Clip, modifier: Modifier) {
     Row(modifier.padding(start = 4.dp, bottom = 3.dp), verticalAlignment = Alignment.CenterVertically) {
         val style = MaterialTheme.typography.labelSmall
         val badge = Modifier
-            .background(Color.Black.copy(alpha = 0.55f), RoundedCornerShape(3.dp))
+            .background(Palette.preview.copy(alpha = 0.7f), RoundedCornerShape(4.dp))
             .padding(horizontal = 3.dp)
-        Text(formatClock(clip.durationUs), style = style, color = Color.White, modifier = badge)
+        Text(formatClock(clip.durationUs), style = TextStyles.timecodeSmall, color = Palette.ink, modifier = badge)
         if (clip.speed != 1f) {
             Spacer(Modifier.width(3.dp))
-            Text("%.2gx".format(clip.speed), style = style, color = Color.White, modifier = badge)
+            Text("%.2gx".format(clip.speed), style = TextStyles.timecodeSmall, color = Palette.ink, modifier = badge)
         }
         if (clip.volume == 0f && clip.mediaType == MediaType.VIDEO) {
             Spacer(Modifier.width(3.dp))
-            Icon(Icons.AutoMirrored.Filled.VolumeOff, null, tint = Color.White, modifier = badge.height(14.dp))
+            Icon(Icons.AutoMirrored.Outlined.VolumeOff, null, tint = Palette.ink, modifier = badge.height(14.dp))
         }
     }
 }
@@ -541,9 +560,10 @@ fun formatClock(us: Long): String {
 }
 
 private val LaneHeight = 30.dp
-private val TextLaneColor = Color(0xFF7E57C2)
-private val AudioLaneColor = Color(0xFF26A69A)
-private val LayerLaneColor = Color(0xFFEF6C00)
+// Lanes are neutral steps told apart by their icon; amber is kept for the selection.
+private val TextLaneColor = Palette.surface3
+private val AudioLaneColor = Palette.surface3
+private val LayerLaneColor = Palette.surface4
 
 /** Greedy row assignment so overlapping text items don't cover each other. */
 private fun textRows(texts: List<TextItem>): List<List<TextItem>> {
@@ -579,6 +599,7 @@ private fun LaneItem(
     startUs: Long,
     durationUs: Long,
     label: String,
+    icon: androidx.compose.ui.graphics.vector.ImageVector,
     color: Color,
     selected: Boolean,
     leadPx: Float,
@@ -610,7 +631,7 @@ private fun LaneItem(
             .fillMaxHeight()
             .clip(shape)
             .background(if (muted) color.copy(alpha = 0.45f) else color)
-            .then(if (selected) Modifier.border(2.dp, Color.White, shape) else Modifier)
+            .border(if (selected) 2.dp else 1.dp, if (selected) Palette.amber else Palette.hairline, shape)
             .pointerInput(Unit) { detectTapGestures { onTap() } }
             .then(
                 if (!selected) Modifier else Modifier.pointerInput("move") {
@@ -628,13 +649,14 @@ private fun LaneItem(
                 },
             ),
     ) {
-        Text(
-            label,
-            color = Color.White,
-            style = MaterialTheme.typography.labelSmall,
-            maxLines = 1,
-            modifier = Modifier.align(Alignment.CenterStart).padding(horizontal = if (selected) HandleWidth + 2.dp else 6.dp),
-        )
+        Row(
+            Modifier.align(Alignment.CenterStart).padding(horizontal = if (selected) HandleWidth + 4.dp else 8.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Icon(icon, null, tint = Palette.ink2, modifier = Modifier.size(14.dp))
+            Spacer(Modifier.width(6.dp))
+            Text(label, color = Palette.ink, style = MaterialTheme.typography.labelSmall, maxLines = 1)
+        }
         if (selected) {
             for (isStart in listOf(true, false)) {
                 Box(
@@ -657,7 +679,7 @@ private fun LaneItem(
                         },
                     contentAlignment = if (isStart) Alignment.CenterStart else Alignment.CenterEnd,
                 ) {
-                    Box(Modifier.width(HandleWidth).fillMaxHeight().background(Color.White.copy(alpha = 0.9f)))
+                    Box(Modifier.width(HandleWidth).fillMaxHeight().background(Palette.amber))
                 }
             }
         }
@@ -674,11 +696,25 @@ private fun CutButton(hasTransition: Boolean, onTap: () -> Unit) {
                 .width(22.dp)
                 .height(22.dp)
                 .clip(RoundedCornerShape(4.dp))
-                .background(if (hasTransition) Color(0xFFF5C542) else Color.White.copy(alpha = 0.85f))
+                .background(Palette.surface4)
+                .border(1.dp, Palette.rule, RoundedCornerShape(4.dp))
                 .pointerInput(Unit) { detectTapGestures { onTap() } },
             contentAlignment = Alignment.Center,
         ) {
-            Text(if (hasTransition) "◆" else "+", color = Color.Black, style = MaterialTheme.typography.labelSmall)
+            Text(if (hasTransition) "◆" else "+", color = if (hasTransition) Palette.ink else Palette.ink2, style = MaterialTheme.typography.labelSmall)
         }
+    }
+}
+
+/** Snaps an item's start, or its end, to the nearest point within [thresholdUs]. */
+private fun snapRaw(startUs: Long, durationUs: Long, points: List<Long>, thresholdUs: Long): Long {
+    val bestStart = points.minByOrNull { kotlin.math.abs(it - startUs) }
+    val bestEnd = points.minByOrNull { kotlin.math.abs(it - (startUs + durationUs)) }
+    val dStart = bestStart?.let { kotlin.math.abs(it - startUs) } ?: Long.MAX_VALUE
+    val dEnd = bestEnd?.let { kotlin.math.abs(it - (startUs + durationUs)) } ?: Long.MAX_VALUE
+    return when {
+        dStart <= thresholdUs && dStart <= dEnd -> bestStart!!
+        dEnd <= thresholdUs -> bestEnd!! - durationUs
+        else -> startUs
     }
 }

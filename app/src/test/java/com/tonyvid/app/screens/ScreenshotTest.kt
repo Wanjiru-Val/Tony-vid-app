@@ -122,6 +122,8 @@ class ScreenshotTest {
         compose.waitForIdle()
         shot(vm, File(out, "3-clip-selected.png"))
 
+        compose.onNodeWithText("Look").performClick()
+        compose.waitForIdle()
         compose.onNodeWithText("Filters").performClick()
         compose.mainClock.advanceTimeBy(1_000)
         compose.waitForIdle()
@@ -160,7 +162,9 @@ class ScreenshotTest {
         val vm = EditorViewModel(app, "demo")
         compose.setContent { AppTheme { EditorScreen(vm, onBack = {}) } }
         compose.waitUntil(5_000) { vm.state.value.project != null }
-        compose.onNodeWithText("Mixer").performScrollTo().performClick()
+        compose.onNodeWithText("Audio").performClick()
+        compose.waitForIdle()
+        compose.onNodeWithText("Mixer").performClick()
         compose.mainClock.advanceTimeBy(1_000)
         compose.waitForIdle()
         shot(vm, File(out, "7-mixer.png"))

@@ -1,5 +1,9 @@
 package com.tonyvid.app.editor
 
+import androidx.compose.foundation.verticalScroll
+import com.tonyvid.app.ui.sheetMaxHeight
+import com.tonyvid.app.ui.theme.Palette
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -16,7 +20,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.BlurOn
+import androidx.compose.material.icons.outlined.BlurOn
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -52,8 +56,8 @@ import kotlin.math.roundToInt
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun EditorSheet(title: String, onDismiss: () -> Unit, content: @Composable () -> Unit) {
-    ModalBottomSheet(onDismissRequest = onDismiss) {
-        Column(Modifier.fillMaxWidth().padding(horizontal = 24.dp).padding(bottom = 24.dp).navigationBarsPadding()) {
+    ModalBottomSheet(onDismissRequest = onDismiss, containerColor = Palette.surface1, scrimColor = androidx.compose.ui.graphics.Color.Transparent) {
+        Column(Modifier.fillMaxWidth().heightIn(max = sheetMaxHeight()).verticalScroll(androidx.compose.foundation.rememberScrollState()).padding(horizontal = 24.dp).padding(bottom = 24.dp).navigationBarsPadding()) {
             Text(title, style = MaterialTheme.typography.titleLarge)
             Spacer(Modifier.height(16.dp))
             content()
@@ -146,7 +150,7 @@ fun CanvasSheet(
                     .border(if (blurSelected) 3.dp else 1.dp, if (blurSelected) MaterialTheme.colorScheme.primary else Color.Gray, CircleShape)
                     .clickable { onBackground(CanvasBackground.Blur) },
                 contentAlignment = Alignment.Center,
-            ) { Icon(Icons.Filled.BlurOn, "Blur") }
+            ) { Icon(Icons.Outlined.BlurOn, "Blur") }
             BackgroundColours.forEach { argb ->
                 val selected = (canvas.background as? CanvasBackground.Solid)?.argb == argb
                 Box(
@@ -225,12 +229,18 @@ fun ExportSheet(
         Spacer(Modifier.height(16.dp))
         val size = settings.outputSize(aspectRatio)
         val megabytes = (settings.bitrate(aspectRatio) + AUDIO_BITRATE) / 8.0 * (durationUs / MICROS_PER_SECOND.toDouble()) / 1_000_000
-        Text(
-            "${size.width} × ${size.height} · about ${if (megabytes < 10) "%.1f".format(megabytes) else megabytes.roundToInt()} MB",
-            style = MaterialTheme.typography.bodyMedium,
-        )
+        Row(horizontalArrangement = Arrangement.spacedBy(24.dp)) {
+            Column {
+                Text("Size", style = MaterialTheme.typography.labelSmall, color = Palette.muted)
+                Text("${size.width} × ${size.height}", style = com.tonyvid.app.ui.theme.TextStyles.timecode, color = Palette.ink)
+            }
+            Column {
+                Text("File, about", style = MaterialTheme.typography.labelSmall, color = Palette.muted)
+                Text("${if (megabytes < 10) "%.1f".format(megabytes) else megabytes.roundToInt()} MB", style = com.tonyvid.app.ui.theme.TextStyles.timecode, color = Palette.ink)
+            }
+        }
         Spacer(Modifier.height(16.dp))
-        Button(onClick = { onExport(settings) }, modifier = Modifier.fillMaxWidth()) { Text("Export to Gallery") }
+        com.tonyvid.app.ui.AccentButton("Export to Gallery", onClick = { onExport(settings) }, modifier = Modifier.fillMaxWidth())
     }
 }
 
@@ -248,7 +258,7 @@ fun ExportProgressDialog(state: ExportState, onCancel: () -> Unit, onDismiss: ()
                 Column {
                     LinearProgressIndicator(progress = { state.progress / 100f }, modifier = Modifier.fillMaxWidth())
                     Spacer(Modifier.height(8.dp))
-                    Text("${state.progress}% · keep the app open until it finishes.")
+                    Text("${state.progress}%. You can leave the app; it keeps going.")
                 }
             },
             confirmButton = {},
@@ -257,7 +267,7 @@ fun ExportProgressDialog(state: ExportState, onCancel: () -> Unit, onDismiss: ()
         is ExportState.Done -> AlertDialog(
             onDismissRequest = onDismiss,
             title = { Text("Saved to Gallery") },
-            text = { Text("Find it in your Gallery under Movies › Video Editor.") },
+            text = { Text("It’s in your Gallery, in the Video Editor album under Movies.") },
             confirmButton = {
                 TextButton(onClick = { context.startActivity(shareIntent(state.uri, view = true)) }) { Text("Play") }
             },

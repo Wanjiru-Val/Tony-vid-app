@@ -14,9 +14,9 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Add
-import androidx.compose.material.icons.filled.Dashboard
-import androidx.compose.material.icons.filled.MoreVert
+import androidx.compose.material.icons.outlined.Add
+import androidx.compose.material.icons.outlined.Dashboard
+import androidx.compose.material.icons.outlined.MoreVert
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Card
 import androidx.compose.material3.CircularProgressIndicator
@@ -47,6 +47,21 @@ import androidx.compose.ui.unit.dp
 import com.tonyvid.app.R
 import com.tonyvid.core.model.MICROS_PER_SECOND
 import com.tonyvid.core.model.Project
+import com.tonyvid.app.engine.ThumbnailLoader
+import com.tonyvid.app.ui.theme.Palette
+import com.tonyvid.app.ui.theme.Radius
+import com.tonyvid.app.ui.theme.Space
+import com.tonyvid.app.ui.theme.TextStyles
+import androidx.compose.foundation.Image
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.runtime.produceState
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalDensity
 import java.text.DateFormat
 import java.util.Date
 
@@ -64,6 +79,9 @@ fun LibraryScreen(
     onDelete: (Project) -> Unit,
 ) {
     val scrollBehavior = TopAppBarDefaults.exitUntilCollapsedScrollBehavior()
+    val context = androidx.compose.ui.platform.LocalContext.current
+    val thumbnails = remember { ThumbnailLoader(context.applicationContext) }
+    androidx.compose.runtime.DisposableEffect(Unit) { onDispose { thumbnails.release() } }
     var renaming by remember { mutableStateOf<Project?>(null) }
     var deleting by remember { mutableStateOf<Project?>(null) }
     var choosingTemplate by remember { mutableStateOf(false) }
@@ -75,18 +93,29 @@ fun LibraryScreen(
     Scaffold(
         modifier = Modifier.nestedScroll(scrollBehavior.nestedScrollConnection),
         topBar = {
-            LargeTopAppBar(title = { Text(stringResource(R.string.app_name)) }, scrollBehavior = scrollBehavior)
+            LargeTopAppBar(
+                title = { Text("Projects") },
+                scrollBehavior = scrollBehavior,
+                colors = TopAppBarDefaults.topAppBarColors(containerColor = Palette.bg, scrolledContainerColor = Palette.surface1),
+            )
         },
         floatingActionButton = {
             Column(horizontalAlignment = Alignment.End, verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 if (templates.isNotEmpty()) {
-                    androidx.compose.material3.SmallFloatingActionButton(onClick = { choosingTemplate = true }) {
-                        Icon(Icons.Filled.Dashboard, contentDescription = "New from template")
+                    androidx.compose.material3.SmallFloatingActionButton(
+                        onClick = { choosingTemplate = true },
+                        containerColor = Palette.surface3,
+                        contentColor = Palette.ink,
+                    ) {
+                        Icon(Icons.Outlined.Dashboard, contentDescription = "New from template")
                     }
                 }
                 ExtendedFloatingActionButton(
                     onClick = onCreate,
-                    icon = { Icon(Icons.Filled.Add, contentDescription = null) },
+                    containerColor = Palette.amber,
+                    contentColor = Palette.onAmber,
+                    shape = RoundedCornerShape(Radius.card),
+                    icon = { Icon(Icons.Outlined.Add, contentDescription = null) },
                     text = { Text("New project") },
                 )
             }
@@ -105,11 +134,12 @@ fun LibraryScreen(
                     top = padding.calculateTopPadding() + 8.dp,
                     bottom = padding.calculateBottomPadding() + 96.dp,
                 ),
-                verticalArrangement = Arrangement.spacedBy(12.dp),
+                verticalArrangement = Arrangement.spacedBy(Space.l),
             ) {
                 items(projects, key = { it.id }) { project ->
                     ProjectCard(
                         project = project,
+                        thumbnails = thumbnails,
                         onOpen = { onOpen(project) },
                         onRename = { renaming = project },
                         onDuplicate = { onDuplicate(project) },
@@ -141,7 +171,10 @@ fun LibraryScreen(
                                 pendingTemplate = t
                                 picker.launch(androidx.activity.result.PickVisualMediaRequest(androidx.activity.result.contract.ActivityResultContracts.PickVisualMedia.ImageAndVideo))
                             }, modifier = Modifier.weight(1f)) {
-                                Text("${t.name} · ${t.mainTrack.clips.size} clips", modifier = Modifier.fillMaxWidth())
+                                Column(Modifier.fillMaxWidth()) {
+                                    Text(t.name, style = MaterialTheme.typography.bodyLarge)
+                                    Text("${t.mainTrack.clips.size} clip slots", style = MaterialTheme.typography.bodySmall, color = Palette.ink2)
+                                }
                             }
                             TextButton(onClick = { onDeleteTemplate(t) }) { Text("Delete") }
                         }
@@ -156,7 +189,7 @@ fun LibraryScreen(
     deleting?.let { project ->
         AlertDialog(
             onDismissRequest = { deleting = null },
-            title = { Text("Delete \"${project.name}\"?") },
+            title = { Text("Delete “${project.name}”?") },
             text = { Text("The project is removed. Your original videos and photos are not affected.") },
             confirmButton = { TextButton(onClick = { onDelete(project); deleting = null }) { Text("Delete") } },
             dismissButton = { TextButton(onClick = { deleting = null }) { Text("Cancel") } },
@@ -166,14 +199,13 @@ fun LibraryScreen(
 
 @Composable
 private fun EmptyLibrary(modifier: Modifier) {
-    Column(modifier.padding(32.dp), verticalArrangement = Arrangement.Center, horizontalAlignment = Alignment.CenterHorizontally) {
-        Text("No projects yet", style = MaterialTheme.typography.titleLarge)
-        Spacer(Modifier.height(8.dp))
+    Column(modifier.padding(horizontal = Space.xl), verticalArrangement = Arrangement.Center) {
+        Text("Your edits will live here.", style = MaterialTheme.typography.headlineSmall, color = Palette.ink)
+        Spacer(Modifier.height(Space.s))
         Text(
-            "Tap New project to start an edit.",
-            style = MaterialTheme.typography.bodyMedium,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-            textAlign = TextAlign.Center,
+            "Tap New project, then add clips from your gallery.",
+            style = MaterialTheme.typography.bodyLarge,
+            color = Palette.ink2,
         )
     }
 }
@@ -181,33 +213,62 @@ private fun EmptyLibrary(modifier: Modifier) {
 @Composable
 private fun ProjectCard(
     project: Project,
+    thumbnails: ThumbnailLoader,
     onOpen: () -> Unit,
     onRename: () -> Unit,
     onDuplicate: () -> Unit,
     onDelete: () -> Unit,
 ) {
     var menuOpen by remember { mutableStateOf(false) }
-    Card(Modifier.fillMaxWidth().clickable(onClick = onOpen)) {
-        Row(Modifier.padding(start = 16.dp, top = 12.dp, bottom = 12.dp), verticalAlignment = Alignment.CenterVertically) {
+    val first = project.mainTrack.clips.firstOrNull()
+    val density = LocalDensity.current
+    val heightPx = with(density) { 200.dp.roundToPx() }
+    val cover by produceState<ImageBitmap?>(null, first?.mediaUri, first?.sourceStartUs) {
+        value = first?.let { thumbnails.load(it.mediaUri, it.mediaType, it.sourceStartUs, heightPx)?.asImageBitmap() }
+    }
+    Column(
+        Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(Radius.card))
+            .background(Palette.surface1)
+            .clickable(onClick = onOpen),
+    ) {
+        // Only projects with footage get a cover; an empty project stays a compact card.
+        if (first != null) {
+            Box(Modifier.fillMaxWidth().aspectRatio(16f / 9f).background(Palette.preview)) {
+                cover?.let { Image(it, null, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize()) }
+            }
+        }
+        Row(Modifier.padding(start = Space.l, top = Space.m, bottom = Space.l), verticalAlignment = Alignment.Top) {
             Column(Modifier.weight(1f)) {
-                Text(project.name, style = MaterialTheme.typography.titleMedium)
-                Text(
-                    "${formatDuration(project.durationUs)} · ${project.canvas.aspectRatio.label} · ${formatDate(project.updatedAtMs)}",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
+                Text(project.name, style = MaterialTheme.typography.titleLarge, color = Palette.ink, maxLines = 1)
+                Spacer(Modifier.height(Space.m))
+                Row(horizontalArrangement = Arrangement.spacedBy(Space.xl)) {
+                    Meta("Length", if (first == null) "Empty" else formatDuration(project.durationUs), mono = first != null)
+                    Meta("Shape", project.canvas.aspectRatio.label, mono = true)
+                    Meta("Edited", formatDate(project.updatedAtMs))
+                }
             }
             Box {
                 IconButton(onClick = { menuOpen = true }) {
-                    Icon(Icons.Filled.MoreVert, contentDescription = "Project options")
+                    Icon(Icons.Outlined.MoreVert, contentDescription = "Project options", tint = Palette.ink2)
                 }
-                DropdownMenu(expanded = menuOpen, onDismissRequest = { menuOpen = false }) {
+                DropdownMenu(expanded = menuOpen, onDismissRequest = { menuOpen = false }, containerColor = Palette.surface2) {
                     DropdownMenuItem(text = { Text("Rename") }, onClick = { menuOpen = false; onRename() })
                     DropdownMenuItem(text = { Text("Duplicate") }, onClick = { menuOpen = false; onDuplicate() })
-                    DropdownMenuItem(text = { Text("Delete") }, onClick = { menuOpen = false; onDelete() })
+                    DropdownMenuItem(text = { Text("Delete", color = Palette.danger) }, onClick = { menuOpen = false; onDelete() })
                 }
             }
         }
+    }
+}
+
+@Composable
+private fun Meta(label: String, value: String, mono: Boolean = false) {
+    Column {
+        Text(label, style = MaterialTheme.typography.labelSmall, color = Palette.muted)
+        Spacer(Modifier.height(Space.xxs))
+        Text(value, style = if (mono) TextStyles.timecode else MaterialTheme.typography.bodySmall, color = Palette.ink2)
     }
 }
 
@@ -228,4 +289,12 @@ internal fun formatDuration(us: Long): String {
     return "%d:%02d".format(totalSeconds / 60, totalSeconds % 60)
 }
 
-private fun formatDate(ms: Long): String = DateFormat.getDateTimeInstance(DateFormat.MEDIUM, DateFormat.SHORT).format(Date(ms))
+private fun formatDate(ms: Long): String {
+    val days = ((System.currentTimeMillis() - ms) / 86_400_000L).toInt()
+    return when {
+        days <= 0 -> "Today"
+        days == 1 -> "Yesterday"
+        days < 7 -> "$days days ago"
+        else -> java.text.SimpleDateFormat("d MMM", java.util.Locale.getDefault()).format(Date(ms))
+    }
+}

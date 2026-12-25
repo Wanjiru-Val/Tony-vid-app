@@ -1,5 +1,8 @@
 package com.tonyvid.app.editor
 
+import com.tonyvid.app.ui.sheetMaxHeight
+import com.tonyvid.app.ui.theme.Palette
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -57,10 +60,12 @@ private fun LiveSheet(title: String, onDismiss: () -> Unit, content: @Composable
         onDismissRequest = onDismiss,
         sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
         scrimColor = Color.Transparent,
+        containerColor = Palette.surface1,
     ) {
         Column(
             Modifier
                 .fillMaxWidth()
+                .heightIn(max = sheetMaxHeight())
                 .verticalScroll(rememberScrollState())
                 .padding(horizontal = 24.dp)
                 .padding(bottom = 24.dp)

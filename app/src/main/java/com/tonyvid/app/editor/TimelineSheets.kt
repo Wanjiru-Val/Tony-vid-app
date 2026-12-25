@@ -1,5 +1,8 @@
 package com.tonyvid.app.editor
 
+import com.tonyvid.app.ui.sheetMaxHeight
+import com.tonyvid.app.ui.theme.Palette
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -17,10 +20,10 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.VolumeOff
-import androidx.compose.material.icons.automirrored.filled.VolumeUp
-import androidx.compose.material.icons.filled.FiberManualRecord
-import androidx.compose.material.icons.filled.Stop
+import androidx.compose.material.icons.automirrored.outlined.VolumeOff
+import androidx.compose.material.icons.automirrored.outlined.VolumeUp
+import androidx.compose.material.icons.outlined.FiberManualRecord
+import androidx.compose.material.icons.outlined.Stop
 import androidx.compose.material3.Button
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilledIconButton
@@ -65,10 +68,12 @@ private fun PanelSheet(title: String, onDismiss: () -> Unit, dismissable: Boolea
         onDismissRequest = { if (dismissable) onDismiss() },
         sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true, confirmValueChange = { dismissable || it != androidx.compose.material3.SheetValue.Hidden }),
         scrimColor = Color.Transparent,
+        containerColor = Palette.surface1,
     ) {
         Column(
             Modifier
                 .fillMaxWidth()
+                .heightIn(max = sheetMaxHeight())
                 .verticalScroll(rememberScrollState())
                 .padding(horizontal = 24.dp)
                 .padding(bottom = 24.dp)
@@ -238,7 +243,7 @@ fun MixerSheet(
 private fun TrackRow(name: String, track: Track, onVolume: (String, Float) -> Unit, onMuted: (String, Boolean) -> Unit) {
     Row(verticalAlignment = Alignment.CenterVertically) {
         IconButton(onClick = { onMuted(track.id, !track.muted) }) {
-            Icon(if (track.muted) Icons.AutoMirrored.Filled.VolumeOff else Icons.AutoMirrored.Filled.VolumeUp, if (track.muted) "Unmute" else "Mute")
+            Icon(if (track.muted) Icons.AutoMirrored.Outlined.VolumeOff else Icons.AutoMirrored.Outlined.VolumeUp, if (track.muted) "Unmute" else "Mute")
         }
         Column(Modifier.weight(1f)) {
             Text(name, style = MaterialTheme.typography.bodyMedium, maxLines = 1)
@@ -270,7 +275,7 @@ fun VoiceoverSheet(recording: Boolean, elapsedUs: Long, onStart: () -> Unit, onS
                 modifier = Modifier.size(72.dp),
                 colors = IconButtonDefaults.filledIconButtonColors(containerColor = Color(0xFFE53935)),
             ) {
-                Icon(if (recording) Icons.Filled.Stop else Icons.Filled.FiberManualRecord, if (recording) "Stop" else "Record", tint = Color.White, modifier = Modifier.size(36.dp))
+                Icon(if (recording) Icons.Outlined.Stop else Icons.Outlined.FiberManualRecord, if (recording) "Stop" else "Record", tint = Color.White, modifier = Modifier.size(36.dp))
             }
             Spacer(Modifier.height(8.dp))
             Text(if (recording) "Tap to stop" else "Tap to record", style = MaterialTheme.typography.labelLarge)

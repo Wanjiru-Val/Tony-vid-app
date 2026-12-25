@@ -22,46 +22,46 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.ArrowBack
-import androidx.compose.material.icons.automirrored.filled.Redo
-import androidx.compose.material.icons.automirrored.filled.Undo
-import androidx.compose.material.icons.filled.AddPhotoAlternate
-import androidx.compose.material.icons.filled.AutoAwesome
-import androidx.compose.material.icons.filled.ClosedCaption
-import androidx.compose.material.icons.filled.Dashboard
-import androidx.compose.material.icons.filled.Colorize
-import androidx.compose.material.icons.filled.Crop
-import androidx.compose.material.icons.filled.Gradient
-import androidx.compose.material.icons.filled.Layers
-import androidx.compose.material.icons.filled.OpenWith
-import androidx.compose.material.icons.filled.BookmarkAdd
-import androidx.compose.material.icons.filled.Equalizer
-import androidx.compose.material.icons.filled.Mic
-import androidx.compose.material.icons.filled.SkipNext
-import androidx.compose.material.icons.filled.SkipPrevious
-import androidx.compose.material.icons.filled.SwapHoriz
-import androidx.compose.material.icons.filled.SyncAlt
-import androidx.compose.material.icons.filled.ZoomIn
-import androidx.compose.material.icons.filled.Edit
-import androidx.compose.material.icons.filled.GraphicEq
-import androidx.compose.material.icons.filled.LibraryMusic
-import androidx.compose.material.icons.filled.MusicNote
-import androidx.compose.material.icons.filled.PauseCircle
-import androidx.compose.material.icons.filled.PhotoCamera
-import androidx.compose.material.icons.filled.TextFields
-import androidx.compose.material.icons.filled.Tune
-import androidx.compose.material.icons.filled.AspectRatio
-import androidx.compose.material.icons.filled.ChevronLeft
-import androidx.compose.material.icons.filled.ChevronRight
-import androidx.compose.material.icons.filled.ContentCopy
-import androidx.compose.material.icons.filled.ContentCut
-import androidx.compose.material.icons.filled.CropFree
-import androidx.compose.material.icons.filled.Delete
-import androidx.compose.material.icons.filled.Pause
-import androidx.compose.material.icons.filled.PlayArrow
-import androidx.compose.material.icons.filled.Speed
-import androidx.compose.material.icons.filled.Timer
-import androidx.compose.material.icons.automirrored.filled.VolumeUp
+import androidx.compose.material.icons.automirrored.outlined.ArrowBack
+import androidx.compose.material.icons.automirrored.outlined.Redo
+import androidx.compose.material.icons.automirrored.outlined.Undo
+import androidx.compose.material.icons.outlined.AddPhotoAlternate
+import androidx.compose.material.icons.outlined.AutoAwesome
+import androidx.compose.material.icons.outlined.ClosedCaption
+import androidx.compose.material.icons.outlined.Dashboard
+import androidx.compose.material.icons.outlined.Colorize
+import androidx.compose.material.icons.outlined.Crop
+import androidx.compose.material.icons.outlined.Gradient
+import androidx.compose.material.icons.outlined.Layers
+import androidx.compose.material.icons.outlined.OpenWith
+import androidx.compose.material.icons.outlined.BookmarkAdd
+import androidx.compose.material.icons.outlined.Equalizer
+import androidx.compose.material.icons.outlined.Mic
+import androidx.compose.material.icons.outlined.SkipNext
+import androidx.compose.material.icons.outlined.SkipPrevious
+import androidx.compose.material.icons.outlined.SwapHoriz
+import androidx.compose.material.icons.outlined.SyncAlt
+import androidx.compose.material.icons.outlined.ZoomIn
+import androidx.compose.material.icons.outlined.Edit
+import androidx.compose.material.icons.outlined.GraphicEq
+import androidx.compose.material.icons.outlined.LibraryMusic
+import androidx.compose.material.icons.outlined.MusicNote
+import androidx.compose.material.icons.outlined.PauseCircle
+import androidx.compose.material.icons.outlined.PhotoCamera
+import androidx.compose.material.icons.outlined.TextFields
+import androidx.compose.material.icons.outlined.Tune
+import androidx.compose.material.icons.outlined.AspectRatio
+import androidx.compose.material.icons.outlined.ChevronLeft
+import androidx.compose.material.icons.outlined.ChevronRight
+import androidx.compose.material.icons.outlined.ContentCopy
+import androidx.compose.material.icons.outlined.ContentCut
+import androidx.compose.material.icons.outlined.CropFree
+import androidx.compose.material.icons.outlined.Delete
+import androidx.compose.material.icons.outlined.Pause
+import androidx.compose.material.icons.outlined.PlayArrow
+import androidx.compose.material.icons.outlined.Speed
+import androidx.compose.material.icons.outlined.Timer
+import androidx.compose.material.icons.automirrored.outlined.VolumeUp
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -84,6 +84,18 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.ui.draw.clip
+import com.tonyvid.app.ui.AccentButton
+import com.tonyvid.app.ui.ToolGroup
+import com.tonyvid.app.ui.ToolGroups
+import com.tonyvid.app.ui.ToolSpec
+import com.tonyvid.app.ui.theme.Palette
+import com.tonyvid.app.ui.theme.Radius
+import com.tonyvid.app.ui.theme.Space
+import com.tonyvid.app.ui.theme.TextStyles
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.gestures.detectDragGestures
@@ -186,18 +198,20 @@ fun EditorScreen(viewModel: EditorViewModel, onBack: () -> Unit) {
     Scaffold(
         topBar = {
             TopAppBar(
-                title = { Text(project?.name.orEmpty(), maxLines = 1) },
+                title = { Text(project?.name.orEmpty(), style = MaterialTheme.typography.titleLarge, maxLines = 1) },
+                colors = androidx.compose.material3.TopAppBarDefaults.topAppBarColors(containerColor = Palette.bg),
                 navigationIcon = {
-                    IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Back") }
+                    IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Outlined.ArrowBack, "Back") }
                 },
                 actions = {
-                    IconButton(onClick = viewModel::undo, enabled = state.canUndo) { Icon(Icons.AutoMirrored.Filled.Undo, "Undo") }
-                    IconButton(onClick = viewModel::redo, enabled = state.canRedo) { Icon(Icons.AutoMirrored.Filled.Redo, "Redo") }
-                    Button(
+                    IconButton(onClick = viewModel::undo, enabled = state.canUndo) { Icon(Icons.AutoMirrored.Outlined.Undo, "Undo", tint = if (state.canUndo) Palette.ink2 else Palette.muted.copy(alpha = 0.4f)) }
+                    IconButton(onClick = viewModel::redo, enabled = state.canRedo) { Icon(Icons.AutoMirrored.Outlined.Redo, "Redo", tint = if (state.canRedo) Palette.ink2 else Palette.muted.copy(alpha = 0.4f)) }
+                    AccentButton(
+                        "Export",
                         onClick = { sheet = Sheet.EXPORT },
                         enabled = project?.mainTrack?.clips?.isNotEmpty() == true,
-                        modifier = Modifier.padding(end = 8.dp),
-                    ) { Text("Export") }
+                        modifier = Modifier.padding(end = Space.s),
+                    )
                 },
             )
         },
@@ -216,7 +230,10 @@ fun EditorScreen(viewModel: EditorViewModel, onBack: () -> Unit) {
                 onAddMedia = pickMedia,
                 positionUs = positionUs,
                 selectedText = selectedText,
-                modifier = Modifier.weight(1f).fillMaxWidth(),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .aspectRatio((project.canvas.aspectRatio.width.toFloat() / project.canvas.aspectRatio.height).coerceAtLeast(1.2f))
+                    .heightIn(max = (androidx.compose.ui.platform.LocalConfiguration.current.screenHeightDp * 0.45f).dp),
             )
             Transport(
                 positionUs = positionUs,
@@ -244,74 +261,112 @@ fun EditorScreen(viewModel: EditorViewModel, onBack: () -> Unit) {
                 onTrimText = viewModel::trimTextTransient,
                 onGestureEnd = viewModel::commitTransient,
                 onCutTap = { clipId -> viewModel.selectCut(clipId); sheet = Sheet.TRANSITION },
-                modifier = Modifier.fillMaxWidth().height(170.dp).background(MaterialTheme.colorScheme.surfaceContainerLowest),
+                modifier = Modifier.fillMaxWidth().weight(1f).background(Palette.bg),
             )
-            Toolbar {
-                when {
-                    selectedClip != null -> {
-                        Tool(Icons.Filled.ContentCut, "Split", onClick = viewModel::split)
-                        Tool(Icons.Filled.AutoAwesome, "Filters", onClick = { sheet = Sheet.FILTERS })
-                        Tool(Icons.Filled.Tune, "Adjust", onClick = { sheet = Sheet.ADJUST })
-                        Tool(Icons.Filled.Gradient, "LUT", onClick = { sheet = Sheet.LUT })
-                        Tool(Icons.Filled.ZoomIn, "Motion", onClick = { sheet = Sheet.MOTION })
-                        Tool(Icons.Filled.SwapHoriz, "Transition", onClick = { sheet = Sheet.TRANSITION })
-                        if (selectedClip.mediaType == MediaType.IMAGE) {
-                            Tool(Icons.Filled.Timer, "Duration", onClick = { sheet = Sheet.PHOTO_DURATION })
-                        } else {
-                            Tool(Icons.Filled.Speed, "Speed", onClick = { sheet = Sheet.SPEED })
-                            Tool(Icons.Filled.SyncAlt, "Slip", onClick = { sheet = Sheet.SLIP })
-                            Tool(Icons.AutoMirrored.Filled.VolumeUp, "Volume", onClick = { sheet = Sheet.VOLUME })
-                            Tool(Icons.Filled.GraphicEq, "Sound fx", onClick = { sheet = Sheet.SOUND })
-                            Tool(Icons.Filled.MusicNote, "Extract sound", onClick = viewModel::detachAudio)
-                            Tool(Icons.Filled.PauseCircle, "Freeze", onClick = viewModel::freezeFrame)
-                            Tool(Icons.Filled.PhotoCamera, "Save still", onClick = viewModel::saveStill)
-                        }
-                        Tool(Icons.Filled.CropFree, if (selectedClip.fit == FitMode.FIT) "Fill" else "Fit", onClick = {
+            val selKey = state.selection?.kind
+            var groupIndex by remember(selKey) { mutableStateOf(0) }
+            val T = ::ToolSpec
+            val haptic = androidx.compose.ui.platform.LocalHapticFeedback.current
+            val split = {
+                haptic.performHapticFeedback(androidx.compose.ui.hapticfeedback.HapticFeedbackType.LongPress)
+                viewModel.split()
+            }
+            val groups: List<ToolGroup> = when {
+                selectedClip != null -> listOf(
+                    ToolGroup("Edit", listOfNotNull(
+                        T(Icons.Outlined.ContentCut, "Split", true, split),
+                        if (selectedClip.mediaType == MediaType.IMAGE) T(Icons.Outlined.Timer, "Duration", true) { sheet = Sheet.PHOTO_DURATION }
+                        else T(Icons.Outlined.Speed, "Speed", true) { sheet = Sheet.SPEED },
+                        if (selectedClip.mediaType == MediaType.VIDEO) T(Icons.Outlined.SyncAlt, "Slip", true) { sheet = Sheet.SLIP } else null,
+                        if (selectedClip.mediaType == MediaType.VIDEO) T(Icons.Outlined.PauseCircle, "Freeze", true, viewModel::freezeFrame) else null,
+                        T(Icons.Outlined.ContentCopy, "Duplicate", true, viewModel::duplicateSelected),
+                        T(Icons.Outlined.ChevronLeft, "Move left", true) { viewModel.moveSelected(-1) },
+                        T(Icons.Outlined.ChevronRight, "Move right", true) { viewModel.moveSelected(1) },
+                        T(Icons.Outlined.Delete, "Delete", true, viewModel::deleteSelected),
+                    )),
+                    ToolGroup("Look", listOf(
+                        T(Icons.Outlined.AutoAwesome, "Filters", true) { sheet = Sheet.FILTERS },
+                        T(Icons.Outlined.Tune, "Adjust", true) { sheet = Sheet.ADJUST },
+                        T(Icons.Outlined.Gradient, "LUT", true) { sheet = Sheet.LUT },
+                        T(Icons.Outlined.ZoomIn, "Motion", true) { sheet = Sheet.MOTION },
+                        T(Icons.Outlined.SwapHoriz, "Transition", true) { sheet = Sheet.TRANSITION },
+                        T(Icons.Outlined.CropFree, if (selectedClip.fit == FitMode.FIT) "Fill" else "Fit", true) {
                             viewModel.setFit(if (selectedClip.fit == FitMode.FIT) FitMode.FILL else FitMode.FIT)
-                        })
-                        Tool(Icons.Filled.ContentCopy, "Duplicate", onClick = viewModel::duplicateSelected)
-                        Tool(Icons.Filled.ChevronLeft, "Move left", onClick = { viewModel.moveSelected(-1) })
-                        Tool(Icons.Filled.ChevronRight, "Move right", onClick = { viewModel.moveSelected(1) })
-                        Tool(Icons.Filled.Delete, "Delete", onClick = viewModel::deleteSelected)
-                    }
-                    selectedAudio != null -> {
-                        Tool(Icons.Filled.ContentCut, "Split", onClick = viewModel::split)
-                        Tool(Icons.AutoMirrored.Filled.VolumeUp, "Volume", onClick = { sheet = Sheet.VOLUME })
-                        Tool(Icons.Filled.GraphicEq, "Fade", onClick = { sheet = Sheet.FADE })
-                        Tool(Icons.Filled.Equalizer, "Sound fx", onClick = { sheet = Sheet.SOUND })
-                        Tool(Icons.Filled.Delete, "Delete", onClick = viewModel::deleteSelected)
-                    }
-                    selectedLayer != null -> {
-                        Tool(Icons.Filled.OpenWith, "Placement", onClick = { sheet = Sheet.PLACEMENT })
-                        Tool(Icons.Filled.Colorize, "Chroma key", onClick = { sheet = Sheet.CHROMA })
-                        Tool(Icons.Filled.Crop, "Mask", onClick = { sheet = Sheet.MASK })
-                        Tool(Icons.Filled.AutoAwesome, "Filters", onClick = { sheet = Sheet.FILTERS })
-                        Tool(Icons.Filled.Tune, "Adjust", onClick = { sheet = Sheet.ADJUST })
-                        if (selectedLayer.mediaType == MediaType.VIDEO) {
-                            Tool(Icons.AutoMirrored.Filled.VolumeUp, "Volume", onClick = { sheet = Sheet.VOLUME })
-                        }
-                        Tool(Icons.Filled.ContentCut, "Split", onClick = viewModel::split)
-                        Tool(Icons.Filled.Delete, "Delete", onClick = viewModel::deleteSelected)
-                    }
-                    selectedText != null -> {
-                        Tool(Icons.Filled.Edit, "Edit", onClick = { sheet = Sheet.TEXT })
-                        Tool(Icons.Filled.ContentCopy, "Duplicate", onClick = viewModel::duplicateSelected)
-                        Tool(Icons.Filled.Delete, "Delete", onClick = viewModel::deleteSelected)
-                    }
-                    else -> {
-                        Tool(Icons.Filled.AddPhotoAlternate, if (state.importing) "Adding…" else "Media", enabled = !state.importing, onClick = pickMedia)
-                        Tool(Icons.Filled.LibraryMusic, "Audio", enabled = !state.importing, onClick = pickAudio)
-                        Tool(Icons.Filled.Layers, "Layer", enabled = !state.importing, onClick = pickLayer)
-                        Tool(Icons.Filled.TextFields, "Text", onClick = viewModel::addText)
-                        Tool(Icons.Filled.Mic, "Voiceover", onClick = openVoiceover)
-                        Tool(Icons.Filled.ClosedCaption, "Captions", onClick = { sheet = Sheet.CAPTIONS })
-                        Tool(Icons.Filled.ContentCut, "Split", onClick = viewModel::split)
-                        Tool(Icons.Filled.AspectRatio, "Canvas", onClick = { sheet = Sheet.CANVAS })
-                        Tool(Icons.Filled.Equalizer, "Mixer", onClick = { sheet = Sheet.MIXER })
-                        Tool(Icons.Filled.BookmarkAdd, "Marker", onClick = viewModel::toggleMarker)
-                        Tool(Icons.Filled.Dashboard, "Save template", onClick = { templateDialog = true })
-                    }
-                }
+                        },
+                    )),
+                    ToolGroup("Audio", if (selectedClip.mediaType == MediaType.VIDEO) listOf(
+                        T(Icons.AutoMirrored.Outlined.VolumeUp, "Volume", true) { sheet = Sheet.VOLUME },
+                        T(Icons.Outlined.GraphicEq, "Sound fx", true) { sheet = Sheet.SOUND },
+                        T(Icons.Outlined.MusicNote, "Extract sound", true, viewModel::detachAudio),
+                        T(Icons.Outlined.PhotoCamera, "Save still", true, viewModel::saveStill),
+                    ) else listOf(T(Icons.Outlined.PhotoCamera, "No sound in photos", false) {})),
+                )
+                selectedAudio != null -> listOf(ToolGroup("Audio", listOf(
+                    T(Icons.Outlined.ContentCut, "Split", true, split),
+                    T(Icons.AutoMirrored.Outlined.VolumeUp, "Volume", true) { sheet = Sheet.VOLUME },
+                    T(Icons.Outlined.GraphicEq, "Fade", true) { sheet = Sheet.FADE },
+                    T(Icons.Outlined.Equalizer, "Sound fx", true) { sheet = Sheet.SOUND },
+                    T(Icons.Outlined.Delete, "Delete", true, viewModel::deleteSelected),
+                )))
+                selectedLayer != null -> listOf(
+                    ToolGroup("Place", listOfNotNull(
+                        T(Icons.Outlined.OpenWith, "Placement", true) { sheet = Sheet.PLACEMENT },
+                        T(Icons.Outlined.Crop, "Mask", true) { sheet = Sheet.MASK },
+                        T(Icons.Outlined.Colorize, "Chroma key", true) { sheet = Sheet.CHROMA },
+                        if (selectedLayer.mediaType == MediaType.VIDEO) T(Icons.AutoMirrored.Outlined.VolumeUp, "Volume", true) { sheet = Sheet.VOLUME } else null,
+                        T(Icons.Outlined.ContentCut, "Split", true, split),
+                        T(Icons.Outlined.Delete, "Delete", true, viewModel::deleteSelected),
+                    )),
+                    ToolGroup("Look", listOf(
+                        T(Icons.Outlined.AutoAwesome, "Filters", true) { sheet = Sheet.FILTERS },
+                        T(Icons.Outlined.Tune, "Adjust", true) { sheet = Sheet.ADJUST },
+                        T(Icons.Outlined.Gradient, "LUT", true) { sheet = Sheet.LUT },
+                    )),
+                )
+                selectedText != null -> listOf(ToolGroup("Text", listOf(
+                    T(Icons.Outlined.Edit, "Edit", true) { sheet = Sheet.TEXT },
+                    T(Icons.Outlined.ContentCopy, "Duplicate", true, viewModel::duplicateSelected),
+                    T(Icons.Outlined.Delete, "Delete", true, viewModel::deleteSelected),
+                )))
+                else -> listOf(
+                    ToolGroup("Edit", listOf(
+                        T(Icons.Outlined.AddPhotoAlternate, if (state.importing) "Adding…" else "Media", !state.importing, pickMedia),
+                        T(Icons.Outlined.ContentCut, "Split", true, split),
+                        T(Icons.Outlined.AspectRatio, "Canvas", true) { sheet = Sheet.CANVAS },
+                        T(Icons.Outlined.BookmarkAdd, "Marker", true, viewModel::toggleMarker),
+                        T(Icons.Outlined.Dashboard, "Template", true) { templateDialog = true },
+                    )),
+                    ToolGroup("Audio", listOf(
+                        T(Icons.Outlined.LibraryMusic, "Music", !state.importing, pickAudio),
+                        T(Icons.Outlined.Mic, "Voiceover", true, openVoiceover),
+                        T(Icons.Outlined.Equalizer, "Mixer", true) { sheet = Sheet.MIXER },
+                    )),
+                    ToolGroup("Text", listOf(
+                        T(Icons.Outlined.TextFields, "Title", true, viewModel::addText),
+                        T(Icons.Outlined.ClosedCaption, "Captions", true) { sheet = Sheet.CAPTIONS },
+                    )),
+                    ToolGroup("Layers", listOf(
+                        T(Icons.Outlined.Layers, "Add layer", !state.importing, pickLayer),
+                    )),
+                )
+            }
+            Box(Modifier.navigationBarsPadding().background(Palette.surface1)) {
+                ToolGroups(
+                    groups = groups,
+                    selected = groupIndex,
+                    onSelect = { groupIndex = it },
+                    leading = if (state.selection != null) ({
+                        Text(
+                            "Done",
+                            style = MaterialTheme.typography.labelLarge,
+                            color = Palette.ink,
+                            modifier = Modifier
+                                .background(Palette.surface3, RoundedCornerShape(Radius.control))
+                                .clickable { viewModel.clearSelection() }
+                                .padding(horizontal = Space.m, vertical = Space.xs),
+                        )
+                    }) else null,
+                )
             }
         }
     }
@@ -468,11 +523,11 @@ private fun Preview(
     modifier: Modifier,
 ) {
     val aspect = project.canvas.aspectRatio.let { it.width.toFloat() / it.height }
-    BoxWithConstraints(modifier.background(Color.Black).padding(8.dp), contentAlignment = Alignment.Center) {
+    BoxWithConstraints(modifier.background(Palette.bg).padding(horizontal = Space.l, vertical = Space.s), contentAlignment = Alignment.Center) {
         // Largest box of the canvas shape that fits the available space.
         val boxModifier = if (maxWidth / maxHeight > aspect) Modifier.fillMaxSize().aspectRatio(aspect, matchHeightConstraintsFirst = true)
         else Modifier.fillMaxWidth().aspectRatio(aspect)
-        Box(boxModifier.background(Color.Black), contentAlignment = Alignment.Center) {
+        Box(boxModifier.clip(RoundedCornerShape(Radius.control)).background(Palette.preview), contentAlignment = Alignment.Center) {
             if (hasClips) {
                 val player by viewModel.preview.playerFlow.collectAsStateWithLifecycle()
                 PlayerSurface(player = player, modifier = Modifier.fillMaxSize())
@@ -487,18 +542,18 @@ private fun Preview(
                 )
             } else {
                 Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                    Text("Add videos or photos to start", color = Color.White, textAlign = TextAlign.Center)
-                    Spacer(Modifier.height(12.dp))
-                    Button(onClick = onAddMedia) {
-                        Icon(Icons.Filled.AddPhotoAlternate, null)
-                        Spacer(Modifier.width(8.dp))
-                        Text("Add media")
+                    Text("Add clips from your gallery to start.", color = Palette.ink2, style = MaterialTheme.typography.bodyMedium, textAlign = TextAlign.Center)
+                    Spacer(Modifier.height(Space.m))
+                    androidx.compose.material3.OutlinedButton(onClick = onAddMedia, shape = RoundedCornerShape(Radius.control)) {
+                        Icon(Icons.Outlined.AddPhotoAlternate, null, modifier = Modifier.size(18.dp))
+                        Spacer(Modifier.width(Space.s))
+                        Text("Add clips")
                     }
                 }
             }
             if (error != null) {
-                Surface(color = Color.Black.copy(alpha = 0.75f), modifier = Modifier.align(Alignment.BottomCenter).padding(8.dp)) {
-                    Text("Preview problem: $error", color = Color.White, modifier = Modifier.padding(8.dp), style = MaterialTheme.typography.bodySmall)
+                Surface(color = Palette.surface2, shape = RoundedCornerShape(Radius.control), modifier = Modifier.align(Alignment.BottomCenter).padding(Space.s)) {
+                    Text("Preview stopped: $error", color = Palette.ink2, modifier = Modifier.padding(Space.s), style = MaterialTheme.typography.bodySmall)
                 }
             }
         }
@@ -507,45 +562,20 @@ private fun Preview(
 
 @Composable
 private fun Transport(positionUs: Long, durationUs: Long, isPlaying: Boolean, onTogglePlay: () -> Unit, onJump: (Boolean) -> Unit) {
-    Row(
-        Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Text(
-            "${formatClock(positionUs)} / ${formatClock(durationUs)}",
-            style = MaterialTheme.typography.labelLarge,
-            modifier = Modifier.weight(1f),
-        )
-        IconButton(onClick = { onJump(false) }) { Icon(Icons.Filled.SkipPrevious, "Previous cut or marker") }
-        FilledIconButton(onClick = onTogglePlay) {
-            Icon(if (isPlaying) Icons.Filled.Pause else Icons.Filled.PlayArrow, if (isPlaying) "Pause" else "Play")
+    Box(Modifier.fillMaxWidth().padding(horizontal = Space.l, vertical = Space.xs), contentAlignment = Alignment.Center) {
+        Row(Modifier.align(Alignment.CenterStart)) {
+            Text(formatClock(positionUs), style = TextStyles.timecode, color = Palette.ink, maxLines = 1, softWrap = false)
+            Text(" / ${formatClock(durationUs)}", style = TextStyles.timecode, color = Palette.muted, maxLines = 1, softWrap = false)
         }
-        IconButton(onClick = { onJump(true) }) { Icon(Icons.Filled.SkipNext, "Next cut or marker") }
-        Spacer(Modifier.weight(1f))
-    }
-}
-
-@Composable
-private fun Toolbar(content: @Composable () -> Unit) {
-    Surface(tonalElevation = 2.dp) {
-        Row(
-            Modifier
-                .fillMaxWidth()
-                .navigationBarsPadding()
-                .horizontalScroll(rememberScrollState())
-                .padding(horizontal = 8.dp, vertical = 6.dp),
-            horizontalArrangement = Arrangement.spacedBy(4.dp),
-        ) { content() }
-    }
-}
-
-@Composable
-private fun Tool(icon: ImageVector, label: String, enabled: Boolean = true, onClick: () -> Unit) {
-    TextButton(onClick = onClick, enabled = enabled, modifier = Modifier.width(76.dp)) {
-        Column(horizontalAlignment = Alignment.CenterHorizontally) {
-            Icon(icon, null, modifier = Modifier.size(22.dp))
-            Spacer(Modifier.height(2.dp))
-            Text(label, style = MaterialTheme.typography.labelSmall, maxLines = 1)
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            IconButton(onClick = { onJump(false) }) { Icon(Icons.Outlined.SkipPrevious, "Previous cut or marker", tint = Palette.ink2) }
+            FilledIconButton(
+                onClick = onTogglePlay,
+                colors = androidx.compose.material3.IconButtonDefaults.filledIconButtonColors(containerColor = Palette.surface3, contentColor = Palette.ink),
+            ) {
+                Icon(if (isPlaying) Icons.Outlined.Pause else Icons.Outlined.PlayArrow, if (isPlaying) "Pause" else "Play")
+            }
+            IconButton(onClick = { onJump(true) }) { Icon(Icons.Outlined.SkipNext, "Next cut or marker", tint = Palette.ink2) }
         }
     }
 }
