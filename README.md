@@ -30,6 +30,8 @@ Not yet: reverse playback, cross-dissolve and slide transitions (they need two c
 2. Open the file. If Android asks, allow your browser to install apps.
 3. New builds install over the old one; projects are kept.
 
+The download is a shrunk, optimised build (about 5 MB). Builds you make locally with `assembleDebug` install as a separate app ("Video Editor" with a `.debug` id).
+
 Builds from other branches are under **Actions** → the run → **Artifacts** (downloaded as a zip containing the APK).
 
 ## Build locally

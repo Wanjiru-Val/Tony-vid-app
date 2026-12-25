@@ -31,13 +31,13 @@ jobs:
       - name: Unit tests
         run: ./gradlew test --console=plain
 
-      - name: Build debug APK
-        run: ./gradlew assembleDebug --console=plain
+      - name: Build APK
+        run: ./gradlew assembleRelease --console=plain
 
       - name: Rename APK
         run: |
           short_sha="${GITHUB_SHA::7}"
-          cp app/build/outputs/apk/debug/app-debug.apk "video-editor-${short_sha}.apk"
+          cp app/build/outputs/apk/release/app-release.apk "video-editor-${short_sha}.apk"
           echo "APK_FILE=video-editor-${short_sha}.apk" >> "$GITHUB_ENV"
 
       - name: Upload APK as run artifact
@@ -53,6 +53,6 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           cp "$APK_FILE" video-editor-latest.apk
-          gh release view latest >/dev/null 2>&1 || gh release create latest --title "Latest build" --notes "Debug build of the newest commit on main." --prerelease
+          gh release view latest >/dev/null 2>&1 || gh release create latest --title "Latest build" --notes "Build of the newest commit on main." --prerelease
           gh release upload latest video-editor-latest.apk --clobber
-          gh release edit latest --notes "Debug build of commit ${GITHUB_SHA::7} on main."
+          gh release edit latest --notes "Build of commit ${GITHUB_SHA::7} on main."
