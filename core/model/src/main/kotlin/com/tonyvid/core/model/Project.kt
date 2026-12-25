@@ -130,6 +130,8 @@ data class Clip(
     val overlay: OverlayStyle = OverlayStyle(),
     val audioEffect: AudioEffect = AudioEffect.NONE,
     val animations: ClipAnimations = ClipAnimations(),
+    /** A speed ramp over the clip, on top of [speed]. */
+    val speedCurve: SpeedCurve? = null,
 ) {
     init {
         require(sourceStartUs >= 0) { "sourceStartUs must be >= 0" }
@@ -142,7 +144,7 @@ data class Clip(
     val sourceLengthUs: Micros get() = sourceEndUs - sourceStartUs
 
     /** Length the clip occupies on the timeline after speed is applied. */
-    val durationUs: Micros get() = (sourceLengthUs / speed.toDouble()).toLong()
+    val durationUs: Micros get() = speedCurve?.timelineLength(sourceLengthUs, speed) ?: (sourceLengthUs / speed.toDouble()).toLong()
 
     /** Timeline end, for clips on positioned tracks. */
     val endUs: Micros get() = startUs + durationUs

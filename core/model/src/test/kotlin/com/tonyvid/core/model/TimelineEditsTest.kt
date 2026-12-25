@@ -134,3 +134,30 @@ class ClipAnimationTest {
         }
     }
 }
+
+class SpeedCurveTest {
+    private val s = MICROS_PER_SECOND
+    private val clip = Clip(id = "c", mediaUri = "c", mediaType = MediaType.VIDEO, sourceDurationUs = 12 * s)
+
+    @Test
+    fun curveChangesLengthAndMapsTime() {
+        val bullet = clip.copy(speedCurve = SpeedCurve.BULLET)
+        assertTrue(bullet.durationUs != clip.durationUs)
+        assertEquals(0L, bullet.sourceOffsetFor(0))
+        assertTrue(kotlin.math.abs(bullet.sourceOffsetFor(bullet.durationUs) - 12 * s) < 50_000)
+        // Jump cut runs 4x in the middle, so the clip gets shorter.
+        assertTrue(clip.copy(speedCurve = SpeedCurve.JUMP_CUT).durationUs < clip.durationUs)
+        assertEquals(1f, SpeedCurve.MONTAGE.at(0f), 0.001f)
+        assertEquals(0.5f, SpeedCurve.MONTAGE.at(0.5f), 0.001f)
+    }
+
+    @Test
+    fun splitWithCurveKeepsTheSourceContinuous() {
+        val p = Project(id = "p", name = "t", createdAtMs = 0, updatedAtMs = 0).addClips(listOf(clip.copy(speedCurve = SpeedCurve.RAMP_UP)))
+        val half = p.durationUs / 2
+        val split = p.splitAt(half, "c2")!!
+        val (a, b) = split.mainTrack.clips
+        assertEquals(a.sourceEndUs, b.sourceStartUs)
+        assertEquals(clip.copy(speedCurve = SpeedCurve.RAMP_UP).sourceOffsetFor(half), a.sourceEndUs)
+    }
+}

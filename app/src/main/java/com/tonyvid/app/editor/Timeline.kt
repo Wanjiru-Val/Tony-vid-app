@@ -66,6 +66,7 @@ import com.tonyvid.core.model.MICROS_PER_SECOND
 import com.tonyvid.core.model.MediaType
 import com.tonyvid.core.model.Project
 import com.tonyvid.core.model.TextItem
+import com.tonyvid.core.model.sourceOffsetFor
 import com.tonyvid.app.ui.theme.Palette
 import com.tonyvid.app.ui.theme.TextStyles
 import androidx.compose.foundation.layout.size
@@ -433,7 +434,7 @@ private fun ClipBlock(
             val last = ceil(minOf(widthPx, right) / tileWidthPx).toInt() - 1
             if (last < first) emptyList() else (first..last).map { k ->
                 val timelineUs = ((k + 0.5f) * tileWidthPx / pxPerSecond * MICROS_PER_SECOND).toLong()
-                val sourceUs = clip.sourceStartUs + (timelineUs * clip.speed).toLong()
+                val sourceUs = clip.sourceStartUs + clip.sourceOffsetFor(timelineUs)
                 k to thumbKey(clip, sourceUs, heightPx)
             }
         }

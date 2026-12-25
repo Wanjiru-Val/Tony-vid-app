@@ -5,6 +5,7 @@ import android.net.Uri
 import androidx.media3.effect.Presentation
 import com.tonyvid.core.model.AudioEffect
 import com.tonyvid.core.model.overlayTracks
+import com.tonyvid.core.model.segments
 import androidx.media3.common.C
 import androidx.media3.common.Effect
 import androidx.media3.common.MediaItem
@@ -223,7 +224,9 @@ object CompositionFactory {
             }
         }
 
-        if (clip.speed != 1f) builder.setSpeed(ConstantSpeedProvider(clip.speed))
+        val curve = clip.speedCurve
+        if (curve != null) builder.setSpeed(CurveSpeedProvider(curve.segments(clip.sourceLengthUs, clip.speed)))
+        else if (clip.speed != 1f) builder.setSpeed(ConstantSpeedProvider(clip.speed))
         val silent = removeAudio || clip.volume == 0f
         if (silent) builder.setRemoveAudio(true)
 
@@ -248,6 +251,15 @@ object CompositionFactory {
             .setFrameRate(frameRate)
             .setEffects(Effects(audioProcessors, videoEffects))
             .build()
+    }
+
+    /** A speed ramp as steps. Media3 asks with source time measured from the trimmed clip's start. */
+    private class CurveSpeedProvider(private val segments: List<com.tonyvid.core.model.SpeedSegment>) : SpeedProvider {
+        override fun getSpeed(timeUs: Long): Float =
+            (segments.lastOrNull { timeUs >= it.sourceFromUs } ?: segments.first()).speed
+
+        override fun getNextSpeedChangeTimeUs(timeUs: Long): Long =
+            segments.firstOrNull { it.sourceFromUs > timeUs }?.sourceFromUs ?: C.TIME_UNSET
     }
 
     private class ConstantSpeedProvider(private val speed: Float) : SpeedProvider {

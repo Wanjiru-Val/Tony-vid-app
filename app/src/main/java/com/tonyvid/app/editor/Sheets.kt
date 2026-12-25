@@ -66,9 +66,24 @@ private fun EditorSheet(title: String, onDismiss: () -> Unit, content: @Composab
 }
 
 @Composable
-fun SpeedSheet(initial: Float, onDismiss: () -> Unit, onApply: (Float) -> Unit) {
+fun SpeedSheet(
+    initial: Float,
+    curve: com.tonyvid.core.model.SpeedCurve?,
+    onCurve: (com.tonyvid.core.model.SpeedCurve?) -> Unit,
+    onDismiss: () -> Unit,
+    onApply: (Float) -> Unit,
+) {
     var speed by remember { mutableFloatStateOf(initial) }
     EditorSheet("Speed", onDismiss) {
+        Text("Ramp", style = MaterialTheme.typography.titleSmall)
+        Text("Speeds up and slows down within the clip, on top of the speed below.", style = MaterialTheme.typography.bodySmall, color = Palette.ink2)
+        Spacer(Modifier.height(4.dp))
+        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            FilterChip(selected = curve == null, onClick = { onCurve(null) }, label = { Text("None") })
+            com.tonyvid.core.model.SpeedCurve.entries.forEach { c -> FilterChip(selected = curve == c, onClick = { onCurve(c) }, label = { Text(c.label) }) }
+        }
+        Spacer(Modifier.height(12.dp))
+        Text("Speed", style = MaterialTheme.typography.titleSmall)
         Text("%.2fx".format(speed), style = MaterialTheme.typography.headlineSmall)
         // Slider is logarithmic so 0.25x–1x and 1x–4x get equal room.
         Slider(

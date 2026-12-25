@@ -397,7 +397,7 @@ fun EditorScreen(viewModel: EditorViewModel, onBack: () -> Unit) {
 
     when (sheet) {
         Sheet.SPEED -> selectedClip?.let { clip ->
-            SpeedSheet(clip.speed, onDismiss = { sheet = null }, onApply = { viewModel.setSpeed(it); sheet = null })
+            SpeedSheet(clip.speed, clip.speedCurve, onCurve = viewModel::setSpeedCurve, onDismiss = { sheet = null }, onApply = { viewModel.setSpeed(it); sheet = null })
         }
         Sheet.PLACEMENT, Sheet.CHROMA, Sheet.MASK -> selectedLayer?.let { layer ->
             val section = when (sheet) { Sheet.CHROMA -> LayerSection.CHROMA; Sheet.MASK -> LayerSection.MASK; else -> LayerSection.PLACEMENT }

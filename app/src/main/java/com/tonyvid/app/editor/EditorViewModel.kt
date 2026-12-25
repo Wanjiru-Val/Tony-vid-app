@@ -25,6 +25,8 @@ import com.tonyvid.core.model.Micros
 import com.tonyvid.core.model.Project
 import com.tonyvid.core.model.TextItem
 import com.tonyvid.core.model.addEffect
+import com.tonyvid.core.model.setSpeedCurve
+import com.tonyvid.core.model.sourceOffsetFor
 import com.tonyvid.core.model.addBeatMarkers
 import com.tonyvid.core.model.fitClipsToMarkers
 import com.tonyvid.core.model.setAnimations
@@ -336,6 +338,15 @@ class EditorViewModel(private val app: Application, private val projectId: Strin
         (selectedId(SelectionKind.AUDIO) ?: selectedId(SelectionKind.LAYER))?.let { id -> edit { it.setAudioVolume(id, volume) } }
     }
 
+    fun setSpeedCurve(curve: com.tonyvid.core.model.SpeedCurve?) {
+        val id = selectedId(SelectionKind.MAIN) ?: return
+        if (edit("That ramp would make the clip too short.") { it.setSpeedCurve(id, curve) }) {
+            val project = current ?: return
+            val index = project.mainTrack.clips.indexOfFirst { it.id == id }
+            project.mainTrack.startTimesUs().getOrNull(index)?.let { playFrom(it) }
+        }
+    }
+
     fun setFit(fit: FitMode) {
         val id = selectedId(SelectionKind.MAIN) ?: return
         edit { it.setClipFit(id, fit) }
@@ -386,7 +397,7 @@ class EditorViewModel(private val app: Application, private val projectId: Strin
             return
         }
         viewModelScope.launch {
-            val sourceUs = pos.clip.sourceStartUs + (pos.offsetUs * pos.clip.speed).toLong()
+            val sourceUs = pos.clip.sourceStartUs + pos.clip.sourceOffsetFor(pos.offsetUs)
             val still = runCatching { frames.freezeFrame(pos.clip.mediaUri, sourceUs) }.getOrElse {
                 showMessage(it.message ?: "Couldn't capture the frame.")
                 return@launch
@@ -410,7 +421,7 @@ class EditorViewModel(private val app: Application, private val projectId: Strin
             return
         }
         viewModelScope.launch {
-            val sourceUs = pos.clip.sourceStartUs + (pos.offsetUs * pos.clip.speed).toLong()
+            val sourceUs = pos.clip.sourceStartUs + pos.clip.sourceOffsetFor(pos.offsetUs)
             runCatching { frames.saveToGallery(pos.clip.mediaUri, sourceUs) }
                 .onSuccess { showMessage("Still saved to Gallery.") }
                 .onFailure { showMessage(it.message ?: "Couldn't save the still.") }

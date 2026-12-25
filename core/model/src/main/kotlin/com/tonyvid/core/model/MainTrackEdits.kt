@@ -41,7 +41,7 @@ fun Project.splitAt(timelineUs: Micros, newId: String): Project? {
     val clip = pos.clip
     if (pos.offsetUs < Clip.MIN_DURATION_US || clip.durationUs - pos.offsetUs < Clip.MIN_DURATION_US) return null
 
-    val sourceOffset = (pos.offsetUs * clip.speed.toDouble()).toLong()
+    val sourceOffset = clip.sourceOffsetFor(pos.offsetUs)
     val (first, second) = if (!clip.reversed) {
         val cut = clip.sourceStartUs + sourceOffset
         clip.copy(sourceEndUs = cut) to clip.copy(id = newId, sourceStartUs = cut)
