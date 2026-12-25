@@ -77,6 +77,12 @@ object CompositionFactory {
             // Motion, transitions and fades act on the canvas; titles go on top, unmoved.
             val plan = TimelinePlan(project)
             if (!plan.isEmpty) add(TimelineEffect(plan))
+            // Library effects and glitch-style transitions: up to two at once, one pass each.
+            val fx = FxPlan(project)
+            if (!fx.isEmpty) {
+                add(FxEffect(fx, 0))
+                add(FxEffect(fx, 1))
+            }
             val imageLayers = project.overlayTracks.filter { !it.muted }.flatMap { project.audioClipsWithinDuration(it) }
                 .filter { it.mediaType == MediaType.IMAGE }
             if (imageLayers.isNotEmpty()) add(OverlayEffect(imageLayers.map { ImageLayerOverlay(context, it, outputSize.width) }))

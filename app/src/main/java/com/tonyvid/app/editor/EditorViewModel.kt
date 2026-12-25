@@ -24,6 +24,13 @@ import com.tonyvid.core.model.MediaType
 import com.tonyvid.core.model.Micros
 import com.tonyvid.core.model.Project
 import com.tonyvid.core.model.TextItem
+import com.tonyvid.core.model.addEffect
+import com.tonyvid.core.model.duplicateEffect
+import com.tonyvid.core.model.moveEffect
+import com.tonyvid.core.model.removeEffect
+import com.tonyvid.core.model.replaceEffect
+import com.tonyvid.core.model.setEffectIntensity
+import com.tonyvid.core.model.trimEffect
 import com.tonyvid.core.model.AudioEffect
 import com.tonyvid.core.model.OverlayStyle
 import com.tonyvid.core.model.addOverlayClip
@@ -79,6 +86,8 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.asCoroutineDispatcher
+import androidx.compose.ui.graphics.asImageBitmap
 import java.util.UUID
 
 sealed interface ExportState {
@@ -88,7 +97,7 @@ sealed interface ExportState {
     data class Failed(val message: String) : ExportState
 }
 
-enum class SelectionKind { MAIN, AUDIO, TEXT, LAYER }
+enum class SelectionKind { MAIN, AUDIO, TEXT, LAYER, EFFECT }
 
 data class Selection(val kind: SelectionKind, val id: String)
 
@@ -106,6 +115,7 @@ data class EditorUiState(
     val selectedClip: Clip? get() = selection?.takeIf { it.kind == SelectionKind.MAIN }?.let { s -> project?.mainTrack?.clips?.firstOrNull { it.id == s.id } }
     val selectedAudio: Clip? get() = selection?.takeIf { it.kind == SelectionKind.AUDIO }?.let { s -> project?.findAudioClip(s.id) }
     val selectedLayer: Clip? get() = selection?.takeIf { it.kind == SelectionKind.LAYER }?.let { s -> project?.findOverlayClip(s.id) }
+    val selectedEffect: com.tonyvid.core.model.EffectItem? get() = selection?.takeIf { it.kind == SelectionKind.EFFECT }?.let { s -> project?.effects?.firstOrNull { it.id == s.id } }
     val selectedText: TextItem? get() = selection?.takeIf { it.kind == SelectionKind.TEXT }?.let { s -> project?.texts?.firstOrNull { it.id == s.id } }
 }
 
@@ -195,6 +205,7 @@ class EditorViewModel(private val app: Application, private val projectId: Strin
                     SelectionKind.AUDIO -> project.findAudioClip(sel.id) != null
                     SelectionKind.TEXT -> project.texts.any { it.id == sel.id }
                     SelectionKind.LAYER -> project.findOverlayClip(sel.id) != null
+                    SelectionKind.EFFECT -> project.effects.any { it.id == sel.id }
                 }
             }
             s.copy(project = project, canUndo = h?.canUndo == true, canRedo = h?.canRedo == true, selection = sel)
@@ -287,6 +298,7 @@ class EditorViewModel(private val app: Application, private val projectId: Strin
             SelectionKind.MAIN -> edit { it.removeClip(sel.id) }
             SelectionKind.AUDIO, SelectionKind.LAYER -> edit { it.removeAudioClip(sel.id) }
             SelectionKind.TEXT -> edit { it.removeText(sel.id) }
+            SelectionKind.EFFECT -> edit { it.removeEffect(sel.id) }
         }
         clearSelection()
     }
@@ -297,6 +309,7 @@ class EditorViewModel(private val app: Application, private val projectId: Strin
         when (sel.kind) {
             SelectionKind.MAIN -> if (edit { it.duplicateClip(sel.id, id) }) select(SelectionKind.MAIN, id)
             SelectionKind.TEXT -> if (edit { it.duplicateText(sel.id, id) }) select(SelectionKind.TEXT, id)
+            SelectionKind.EFFECT -> if (edit { it.duplicateEffect(sel.id, id) }) select(SelectionKind.EFFECT, id)
             SelectionKind.AUDIO, SelectionKind.LAYER -> Unit
         }
     }
@@ -720,6 +733,110 @@ class EditorViewModel(private val app: Application, private val projectId: Strin
 
     // endregion
 
+    // region Effects library
+
+    private val prefs = app.getSharedPreferences("fx_library", android.content.Context.MODE_PRIVATE)
+    private val _favourites = MutableStateFlow(prefs.getStringSet("favourites", emptySet()).orEmpty())
+    /** Effect and transition names starred in the library. */
+    val favourites: StateFlow<Set<String>> = _favourites.asStateFlow()
+
+    fun toggleFavourite(name: String) {
+        val next = _favourites.value.let { if (name in it) it - name else it + name }
+        _favourites.value = next
+        prefs.edit().putStringSet("favourites", next).apply()
+    }
+
+    /**
+     * Applies a library effect: replaces the selected effect, or adds a new one at the playhead.
+     * The preview then plays it from its start so it can be judged straight away.
+     */
+    fun applyEffect(fx: com.tonyvid.core.model.VideoFx) {
+        val selected = _state.value.selectedEffect
+        val item = if (selected != null) {
+            edit { it.replaceEffect(selected.id, fx) }
+            selected
+        } else {
+            val project = current ?: return
+            val start = playheadUs.coerceIn(0, (project.durationUs - com.tonyvid.core.model.MIN_EFFECT_DURATION_US).coerceAtLeast(0))
+            val length = minOf(2 * com.tonyvid.core.model.MICROS_PER_SECOND, (project.durationUs - start).coerceAtLeast(com.tonyvid.core.model.MIN_EFFECT_DURATION_US))
+            com.tonyvid.core.model.EffectItem(newId(), fx, start, length).also { e ->
+                edit { it.addEffect(e) }
+                select(SelectionKind.EFFECT, e.id)
+            }
+        }
+        playFrom(item.startUs)
+    }
+
+    fun setEffectIntensity(intensity: Float, commit: Boolean) {
+        val id = selectedId(SelectionKind.EFFECT) ?: return
+        if (commit) edit { it.setEffectIntensity(id, intensity) } else {
+            updateTransient { it.setEffectIntensity(id, intensity) }
+            previewSoon()
+        }
+    }
+
+    fun moveEffectTransient(id: String, startUs: Micros) = updateTransient { it.moveEffect(id, startUs) }
+
+    fun trimEffectTransient(id: String, startUs: Micros, endUs: Micros) = updateTransient { it.trimEffect(id, startUs, endUs) }
+
+    /** Applies a transition to the selected clip's cut, then plays across that cut. */
+    fun applyTransition(type: com.tonyvid.core.model.TransitionType, durationUs: Micros, applyToAll: Boolean) {
+        val t = Transition(type, durationUs)
+        setTransition(t, applyToAll)
+        val project = current ?: return
+        val id = selectedId(SelectionKind.MAIN) ?: return
+        val index = project.mainTrack.clips.indexOfFirst { it.id == id }
+        val cutAt = project.mainTrack.startTimesUs().getOrNull(index + 1) ?: return
+        playFrom((cutAt - durationUs).coerceAtLeast(0))
+    }
+
+    /** Selects the clip before the cut nearest the playhead; false if there are no cuts. */
+    fun selectNearestCut(): Boolean {
+        val project = current ?: return false
+        val cuts = project.cuts()
+        if (cuts.isEmpty()) {
+            showMessage("Add a second clip to put a transition between them.")
+            return false
+        }
+        val starts = project.mainTrack.startTimesUs()
+        val nearest = cuts.minByOrNull { kotlin.math.abs(it.first - playheadUs) }!!.first
+        val index = starts.indexOf(nearest)
+        select(SelectionKind.MAIN, project.mainTrack.clips[index - 1].id)
+        return true
+    }
+
+    private val previewThread = java.util.concurrent.Executors.newSingleThreadExecutor().asCoroutineDispatcher()
+    private var fxRenderer: com.tonyvid.app.engine.FxPreviewRenderer? = null
+    private val _fxPreviews = MutableStateFlow<Map<com.tonyvid.core.model.VideoFx, androidx.compose.ui.graphics.ImageBitmap>>(emptyMap())
+    /** Still previews of each library effect on the frame under the playhead. Empty if they can't be made. */
+    val fxPreviews: StateFlow<Map<com.tonyvid.core.model.VideoFx, androidx.compose.ui.graphics.ImageBitmap>> = _fxPreviews.asStateFlow()
+
+    fun loadFxPreviews() {
+        val project = current ?: return
+        val clip = (project.clipAt(playheadUs)?.clip ?: project.mainTrack.clips.firstOrNull()) ?: return
+        val offset = project.clipAt(playheadUs)?.let { (it.offsetUs * it.clip.speed).toLong() } ?: 0L
+        viewModelScope.launch {
+            val frame = thumbnails.load(clip.mediaUri, clip.mediaType, clip.sourceStartUs + offset, 144) ?: return@launch
+            val result = withContext(previewThread) {
+                runCatching {
+                    val renderer = fxRenderer ?: com.tonyvid.app.engine.FxPreviewRenderer().also { fxRenderer = it }
+                    renderer.renderAll(frame.copy(android.graphics.Bitmap.Config.ARGB_8888, false))
+                }.getOrNull()
+            }
+            if (result != null) _fxPreviews.value = result.mapValues { (_, b) -> b.asImageBitmap() }
+        }
+    }
+
+    private fun playFrom(timeUs: Micros) {
+        viewModelScope.launch {
+            delay(250) // Let the rebuilt preview load first.
+            preview.seekTo(timeUs)
+            preview.play()
+        }
+    }
+
+    // endregion
+
     // region Export
 
     fun export(settings: ExportSettings) {
@@ -749,6 +866,8 @@ class EditorViewModel(private val app: Application, private val projectId: Strin
     // endregion
 
     override fun onCleared() {
+        val renderer = fxRenderer
+        CoroutineScope(previewThread).launch { renderer?.release(); previewThread.close() }
         if (recorder.isRecording) recorder.cancel()
         current?.let { project ->
             // Final save; must outlive the view model's scope.

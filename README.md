@@ -12,13 +12,14 @@ See [docs/SPEC.md](docs/SPEC.md) for the product spec and milestones.
 - **Look:** 10 filters with strength; exposure, contrast, saturation, temperature, tint, highlights, shadows, vignette, sharpen; apply to all clips.
 - **Text:** titles with fonts, size, colour, outline/shadow/box, alignment, position (drag on the preview), and in/out animations (fade, slide, pop, typewriter).
 - **Audio:** add music or sound files on their own tracks; move, trim, split, volume, fade in/out; extract a clip's sound to its own track; per-clip volume and mute.
-- **Timeline:** transitions at cuts (dip to black/white, flash, zoom punch, blur); clip motion with presets (zoom, pan, rotate) or custom start/end keyframes with easing; slip; markers and jump to next/previous cut or marker; snapping when moving text and audio; fade the whole video from/to black.
+- **Timeline:** transitions at cuts (see the transitions library); clip motion with presets (zoom, pan, rotate) or custom start/end keyframes with easing; slip; markers and jump to next/previous cut or marker; snapping when moving text and audio; fade the whole video from/to black.
 - **Sound:** voiceover recording at the playhead; mixer with per-track volume and mute; auto-ducking of other sound under voiceover.
 - **Layers:** photo and sticker layers over the video (position, size, rotation, opacity, mask, chroma key); video picture-in-picture layers (experimental).
 - **Colour:** import .cube LUTs (log-to-normal, film looks) per clip or layer.
 - **Sound clean-up:** voice clarity, background-noise reduction, rumble cut, bass/treble boost, telephone.
 - **Captions:** auto-captions from the video's speech and voiceover using the phone's on-device speech recogniser (offline); edit like any text; restyle all at once; save as .srt.
 - **Reuse:** save a project as a template and start new projects from it with your own clips; imported fonts and LUTs are kept in a library for reuse.
+- **Effects library:** 31 video effects in six groups (Motion, Retro, Glitch, Light, Colour, Frame) on their own timeline track, with search, favourites, strength and live previews rendered from your own footage. Transitions library with 16 transitions (Basic, Motion with whips and spins, Glitch).
 - **Export:** 720p to 4K, 24–60 fps, H.264 or HEVC (optionally keeping HDR), three quality levels; runs in the background with a progress notification; saved to Gallery › Movies › Video Editor.
 
 Not yet: reverse playback, cross-dissolve and slide transitions (they need two clips on screen at once), blend modes, background removal, beat detection, proxy files — see the status section in the spec.

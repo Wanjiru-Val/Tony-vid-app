@@ -22,6 +22,8 @@ data class Project(
     val fadeOutUs: Micros = 0L,
     val ducking: Ducking = Ducking(),
     val markers: List<Micros> = emptyList(),
+    /** Video effects from the library, on their own track. */
+    val effects: List<EffectItem> = emptyList(),
     val schemaVersion: Int = SCHEMA_VERSION,
 ) {
     val mainTrack: Track get() = tracks.first { it.kind == TrackKind.MAIN }

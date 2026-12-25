@@ -9,6 +9,7 @@ import android.graphics.Shader
 import android.net.Uri
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.test.core.app.ApplicationProvider
@@ -154,6 +155,32 @@ class ScreenshotTest {
         compose.mainClock.advanceTimeBy(1_000)
         compose.waitForIdle()
         shot(vm, File(out, "6-export.png"))
+    }
+
+    @Test
+    fun effectsLibrary() {
+        runBlocking { ProjectStore(app.filesDir).save(sampleProject().copy(effects = listOf(com.tonyvid.core.model.EffectItem("e1", com.tonyvid.core.model.VideoFx.VHS, 2_000_000)))) }
+        val vm = EditorViewModel(app, "demo")
+        compose.setContent { AppTheme { EditorScreen(vm, onBack = {}) } }
+        compose.waitUntil(5_000) { vm.state.value.project != null }
+        compose.onNodeWithText("Effects").performClick()
+        compose.waitForIdle()
+        compose.onAllNodesWithText("Effects")[1].performClick()
+        compose.mainClock.advanceTimeBy(1_000)
+        shot(vm, File(out, "8-effects-library.png"))
+    }
+
+    @Test
+    fun transitionsLibrary() {
+        runBlocking { ProjectStore(app.filesDir).save(sampleProject()) }
+        val vm = EditorViewModel(app, "demo")
+        compose.setContent { AppTheme { EditorScreen(vm, onBack = {}) } }
+        compose.waitUntil(5_000) { vm.state.value.project != null }
+        compose.onNodeWithText("Effects").performClick()
+        compose.waitForIdle()
+        compose.onNodeWithText("Transitions").performClick()
+        compose.mainClock.advanceTimeBy(1_000)
+        shot(vm, File(out, "9-transitions-library.png"))
     }
 
     @Test

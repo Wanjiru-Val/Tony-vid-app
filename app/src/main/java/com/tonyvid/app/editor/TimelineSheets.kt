@@ -97,30 +97,6 @@ private fun SectionLabel(text: String) {
 }
 
 @Composable
-fun TransitionSheet(current: Transition?, onApply: (Transition?, Boolean) -> Unit, onDismiss: () -> Unit) {
-    var type by remember { mutableStateOf(current?.type) }
-    var seconds by remember { mutableStateOf((current?.durationUs ?: 600_000L) / MICROS_PER_SECOND.toFloat()) }
-    fun value() = type?.let { Transition(it, (seconds * MICROS_PER_SECOND).toLong()) }
-    PanelSheet("Transition", onDismiss) {
-        Text("Plays across the cut after this clip.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-        Spacer(Modifier.height(8.dp))
-        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            FilterChip(type == null, { type = null }, { Text("None") })
-            TransitionType.entries.forEach { t -> FilterChip(type == t, { type = t }, { Text(t.label) }) }
-        }
-        if (type != null) {
-            SectionLabel("Length %.1f s".format(seconds))
-            Slider(value = seconds, onValueChange = { seconds = (it * 10).roundToInt() / 10f }, valueRange = 0.2f..2f)
-        }
-        Spacer(Modifier.height(8.dp))
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            OutlinedButton(onClick = { onApply(value(), true) }, modifier = Modifier.weight(1f)) { Text("Apply to all cuts") }
-            Button(onClick = { onApply(value(), false) }, modifier = Modifier.weight(1f)) { Text("Apply") }
-        }
-    }
-}
-
-@Composable
 fun MotionSheet(clip: Clip, onChange: (Motion) -> Unit, onDone: () -> Unit) {
     var motion by remember { mutableStateOf(clip.motion) }
     fun update(m: Motion) {

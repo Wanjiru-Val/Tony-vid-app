@@ -111,7 +111,7 @@ import com.tonyvid.core.model.FitMode
 import com.tonyvid.core.model.MediaType
 import com.tonyvid.core.model.Project
 
-private enum class Sheet { SPEED, VOLUME, CANVAS, PHOTO_DURATION, EXPORT, FILTERS, ADJUST, FADE, TEXT, TRANSITION, MOTION, SLIP, MIXER, VOICEOVER, PLACEMENT, CHROMA, MASK, SOUND, LUT, CAPTIONS }
+private enum class Sheet { SPEED, VOLUME, CANVAS, PHOTO_DURATION, EXPORT, FILTERS, ADJUST, FADE, TEXT, TRANSITION, MOTION, SLIP, MIXER, VOICEOVER, PLACEMENT, CHROMA, MASK, SOUND, LUT, CAPTIONS, EFFECTS }
 
 @UnstableApi
 @OptIn(ExperimentalMaterial3Api::class)
@@ -194,6 +194,10 @@ fun EditorScreen(viewModel: EditorViewModel, onBack: () -> Unit) {
     val selectedAudio = state.selectedAudio
     val selectedText = state.selectedText
     val selectedLayer = state.selectedLayer
+    val selectedEffect = state.selectedEffect
+    val favourites by viewModel.favourites.collectAsStateWithLifecycle()
+    val fxPreviews by viewModel.fxPreviews.collectAsStateWithLifecycle()
+    LaunchedEffect(sheet) { if (sheet == Sheet.EFFECTS) viewModel.loadFxPreviews() }
 
     Scaffold(
         topBar = {
@@ -258,6 +262,8 @@ fun EditorScreen(viewModel: EditorViewModel, onBack: () -> Unit) {
                 onTrimAudio = viewModel::trimAudioTransient,
                 onMoveText = viewModel::moveTextTransient,
                 onMoveLayer = viewModel::moveLayerTransient,
+                onMoveEffect = viewModel::moveEffectTransient,
+                onTrimEffect = viewModel::trimEffectTransient,
                 onTrimText = viewModel::trimTextTransient,
                 onGestureEnd = viewModel::commitTransient,
                 onCutTap = { clipId -> viewModel.selectCut(clipId); sheet = Sheet.TRANSITION },
@@ -323,6 +329,12 @@ fun EditorScreen(viewModel: EditorViewModel, onBack: () -> Unit) {
                         T(Icons.Outlined.Gradient, "LUT", true) { sheet = Sheet.LUT },
                     )),
                 )
+                selectedEffect != null -> listOf(ToolGroup("Effect", listOf(
+                    T(Icons.Outlined.AutoAwesome, "Replace", true) { sheet = Sheet.EFFECTS },
+                    T(Icons.Outlined.Tune, "Strength", true) { sheet = Sheet.EFFECTS },
+                    T(Icons.Outlined.ContentCopy, "Duplicate", true, viewModel::duplicateSelected),
+                    T(Icons.Outlined.Delete, "Delete", true, viewModel::deleteSelected),
+                )))
                 selectedText != null -> listOf(ToolGroup("Text", listOf(
                     T(Icons.Outlined.Edit, "Edit", true) { sheet = Sheet.TEXT },
                     T(Icons.Outlined.ContentCopy, "Duplicate", true, viewModel::duplicateSelected),
@@ -335,6 +347,10 @@ fun EditorScreen(viewModel: EditorViewModel, onBack: () -> Unit) {
                         T(Icons.Outlined.AspectRatio, "Canvas", true) { sheet = Sheet.CANVAS },
                         T(Icons.Outlined.BookmarkAdd, "Marker", true, viewModel::toggleMarker),
                         T(Icons.Outlined.Dashboard, "Template", true) { templateDialog = true },
+                    )),
+                    ToolGroup("Effects", listOf(
+                        T(Icons.Outlined.AutoAwesome, "Effects", true) { viewModel.clearSelection(); sheet = Sheet.EFFECTS },
+                        T(Icons.Outlined.SwapHoriz, "Transitions", true) { if (viewModel.selectNearestCut()) sheet = Sheet.TRANSITION },
                     )),
                     ToolGroup("Audio", listOf(
                         T(Icons.Outlined.LibraryMusic, "Music", !state.importing, pickAudio),
@@ -425,8 +441,25 @@ fun EditorScreen(viewModel: EditorViewModel, onBack: () -> Unit) {
             )
         }
         Sheet.TRANSITION -> selectedClip?.let { clip ->
-            TransitionSheet(clip.transitionOut, onApply = { t, all -> viewModel.setTransition(t, all); sheet = null }, onDismiss = { sheet = null })
+            TransitionsBankSheet(
+                current = clip.transitionOut,
+                favourites = favourites,
+                onApply = { type, duration, all ->
+                    if (type == null) viewModel.setTransition(null, all) else viewModel.applyTransition(type, duration, all)
+                },
+                onToggleFavourite = viewModel::toggleFavourite,
+                onDone = { sheet = null },
+            )
         }
+        Sheet.EFFECTS -> EffectsBankSheet(
+            selected = selectedEffect,
+            previews = fxPreviews,
+            favourites = favourites,
+            onPick = viewModel::applyEffect,
+            onIntensity = { v, commit -> viewModel.setEffectIntensity(v, commit) },
+            onToggleFavourite = viewModel::toggleFavourite,
+            onDone = { viewModel.commitTransient(); sheet = null },
+        )
         Sheet.MOTION -> selectedClip?.let { clip ->
             MotionSheet(clip, onChange = { viewModel.setMotion(it, commit = false) }, onDone = { viewModel.commitTransient(); sheet = null })
         }

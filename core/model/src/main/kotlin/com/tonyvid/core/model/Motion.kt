@@ -112,12 +112,26 @@ fun ease(easing: Easing, t: Float): Float {
 }
 
 @Serializable
-enum class TransitionType(val label: String) {
+enum class TransitionCategory(val label: String) { BASIC("Basic"), MOTION("Motion"), GLITCH("Glitch") }
+
+@Serializable
+enum class TransitionType(val label: String, val category: TransitionCategory = TransitionCategory.BASIC) {
     DIP_BLACK("Dip to black"),
     DIP_WHITE("Dip to white"),
     FLASH("Flash"),
-    ZOOM("Zoom punch"),
     BLUR("Blur"),
+    ZOOM("Zoom punch", TransitionCategory.MOTION),
+    ZOOM_BLUR("Zoom blur", TransitionCategory.MOTION),
+    SPIN("Spin", TransitionCategory.MOTION),
+    WHIP_LEFT("Whip left", TransitionCategory.MOTION),
+    WHIP_RIGHT("Whip right", TransitionCategory.MOTION),
+    WHIP_UP("Whip up", TransitionCategory.MOTION),
+    WHIP_DOWN("Whip down", TransitionCategory.MOTION),
+    GLITCH("Glitch", TransitionCategory.GLITCH),
+    COLOUR_SPLIT("Colour split", TransitionCategory.GLITCH),
+    PIXELATE("Pixelate", TransitionCategory.GLITCH),
+    SHAKE("Shake", TransitionCategory.GLITCH),
+    STROBE("Strobe", TransitionCategory.GLITCH),
 }
 
 /** An effect across the cut after a clip, centred on the cut. */

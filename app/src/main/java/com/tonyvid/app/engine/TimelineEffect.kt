@@ -25,6 +25,8 @@ internal data class TimelineFrame(
     val mix: Float = 0f,
     val mixColor: Float = 0f,
     val blur: Float = 0f,
+    /** Mirror the picture at its edges instead of showing black (for whips and spins). */
+    val mirror: Boolean = false,
 ) {
     val isIdentity get() = transform.isIdentity && mix == 0f && blur == 0f
 }
@@ -56,6 +58,7 @@ internal class TimelinePlan(project: Project) {
         var mix = 1f - transform.opacity
         var color = 0f
         var blur = 0f
+        var mirror = false
 
         for ((at, transition) in cuts) {
             val half = transition.durationUs / 2f
@@ -68,6 +71,26 @@ internal class TimelinePlan(project: Project) {
                 TransitionType.FLASH -> { mix = max(mix, p * p * p); color = 1f }
                 TransitionType.ZOOM -> transform = transform.copy(scale = transform.scale * (1f + 0.3f * smooth(p)))
                 TransitionType.BLUR -> blur = max(blur, smooth(p))
+                TransitionType.WHIP_LEFT, TransitionType.WHIP_RIGHT, TransitionType.WHIP_UP, TransitionType.WHIP_DOWN -> {
+                    // The outgoing clip flies off one way and the incoming one arrives from the other side.
+                    val before = timeUs < at
+                    val e = p * p
+                    val offset = (if (before) -1f else 1f) * 0.6f * e
+                    transform = when (transition.type) {
+                        TransitionType.WHIP_LEFT -> transform.copy(x = transform.x + offset)
+                        TransitionType.WHIP_RIGHT -> transform.copy(x = transform.x - offset)
+                        TransitionType.WHIP_UP -> transform.copy(y = transform.y + offset)
+                        else -> transform.copy(y = transform.y - offset)
+                    }
+                    mirror = true
+                }
+                TransitionType.SPIN -> {
+                    val before = timeUs < at
+                    val e = smooth(p)
+                    transform = transform.copy(rotation = transform.rotation + (if (before) 1f else -1f) * 90f * e, scale = transform.scale * (1f + 0.5f * e))
+                    mirror = true
+                }
+                else -> Unit // Glitch-style transitions run in the effects pass.
             }
         }
         if (fadeInUs > 0 && timeUs < fadeInUs) {
@@ -78,7 +101,7 @@ internal class TimelinePlan(project: Project) {
             mix = max(mix, min(1f, (timeUs - (durationUs - fadeOutUs)).toFloat() / fadeOutUs))
             color = 0f
         }
-        return TimelineFrame(transform, mix.coerceIn(0f, 1f), color, blur)
+        return TimelineFrame(transform, mix.coerceIn(0f, 1f), color, blur, mirror)
     }
 
     private fun smooth(p: Float) = p * p * (3f - 2f * p)
@@ -126,6 +149,7 @@ internal class TimelineEffect(private val plan: TimelinePlan) : GlEffect {
                 glProgram.setFloatUniform("uMix", f.mix)
                 glProgram.setFloatUniform("uMixColor", f.mixColor)
                 glProgram.setFloatUniform("uBlur", f.blur)
+                glProgram.setIntUniform("uMirror", if (f.mirror) 1 else 0)
                 glProgram.setFloatsUniform("uTexel", floatArrayOf(1f / width, 1f / height))
                 glProgram.bindAttributesAndUniforms()
                 GLES20.glDrawArrays(GLES20.GL_TRIANGLE_STRIP, 0, 4)
@@ -165,9 +189,11 @@ internal class TimelineEffect(private val plan: TimelinePlan) : GlEffect {
             uniform float uMixColor;
             uniform float uBlur;
             uniform vec2 uTexel;
+            uniform int uMirror;
             varying vec2 vTexCoord;
 
             vec4 sampleAt(vec2 uv) {
+              if (uMirror == 1) { vec2 m = mod(uv, 2.0); return texture2D(uTexSampler, 1.0 - abs(1.0 - m)); }
               if (uv.x < 0.0 || uv.x > 1.0 || uv.y < 0.0 || uv.y > 1.0) return vec4(0.0, 0.0, 0.0, 1.0);
               return texture2D(uTexSampler, uv);
             }

@@ -70,6 +70,7 @@ import com.tonyvid.app.ui.theme.Palette
 import com.tonyvid.app.ui.theme.TextStyles
 import androidx.compose.foundation.layout.size
 import androidx.compose.material.icons.outlined.ClosedCaption
+import androidx.compose.material.icons.outlined.AutoAwesome
 import androidx.compose.material.icons.outlined.Layers
 import androidx.compose.material.icons.outlined.Mic
 import androidx.compose.material.icons.outlined.MusicNote
@@ -104,6 +105,8 @@ fun Timeline(
     onTrimAudio: (clipId: String, sourceStartUs: Long, sourceEndUs: Long) -> Unit,
     onMoveText: (id: String, startUs: Long) -> Unit,
     onMoveLayer: (clipId: String, startUs: Long) -> Unit,
+    onMoveEffect: (id: String, startUs: Long) -> Unit,
+    onTrimEffect: (id: String, startUs: Long, endUs: Long) -> Unit,
     onTrimText: (id: String, startUs: Long, endUs: Long) -> Unit,
     onGestureEnd: () -> Unit,
     onCutTap: (clipIdBefore: String) -> Unit,
@@ -229,6 +232,29 @@ fun Timeline(
 
             val leadPx = with(density) { halfViewport.toPx() }
             val laneWidthPx = leadPx * 2 + maxOf(totalWidthPx, laneEndPx(project, pxPerSecond))
+
+            // Effects from the library, on their own lane.
+            if (project.effects.isNotEmpty()) {
+                Lane(laneWidthPx) {
+                    project.effects.forEach { e ->
+                        LaneItem(
+                            startUs = e.startUs,
+                            durationUs = e.durationUs,
+                            label = e.fx.label,
+                            icon = Icons.Outlined.AutoAwesome,
+                            color = Palette.surface3,
+                            selected = selection == Selection(SelectionKind.EFFECT, e.id),
+                            leadPx = leadPx,
+                            pxPerSecond = pxPerSecond,
+                            onTap = { onSelect(Selection(SelectionKind.EFFECT, e.id)) },
+                            onMove = { onMoveEffect(e.id, snap(it, e.durationUs)) },
+                            onTrimStart = { onTrimEffect(e.id, it, e.endUs) },
+                            onTrimEnd = { onTrimEffect(e.id, e.startUs, it) },
+                            onGestureEnd = onGestureEnd,
+                        )
+                    }
+                }
+            }
 
             // Picture-in-picture layers, topmost first.
             project.tracks.filter { it.kind == com.tonyvid.core.model.TrackKind.OVERLAY }.reversed().forEach { track ->
@@ -579,6 +605,7 @@ private fun textRows(texts: List<TextItem>): List<List<TextItem>> {
 private fun laneEndPx(project: Project, pxPerSecond: Float): Float {
     val endUs = maxOf(
         project.texts.maxOfOrNull { it.endUs } ?: 0L,
+        project.effects.maxOfOrNull { it.endUs } ?: 0L,
         project.tracks.filter { it.kind != com.tonyvid.core.model.TrackKind.MAIN }.flatMap { it.clips }.maxOfOrNull { it.endUs } ?: 0L,
     )
     return endUs / MICROS_PER_SECOND.toFloat() * pxPerSecond

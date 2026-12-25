@@ -85,3 +85,21 @@ class OverlayEditsTest {
         assertTrue(p.removeAudioClip("o")!!.overlayTracks.isEmpty())
     }
 }
+
+class EffectEditsTest {
+    @Test
+    fun effectsTrack() {
+        val s = MICROS_PER_SECOND
+        var p = Project(id = "p", name = "t", createdAtMs = 0, updatedAtMs = 0).addEffect(EffectItem("e", VideoFx.VHS, startUs = 1 * s))
+        assertTrue(p.effects.single().isActiveAt(2 * s))
+        p = p.trimEffect("e", 2 * s, 2 * s)!!
+        assertEquals(MIN_EFFECT_DURATION_US, p.effects.single().durationUs)
+        p = p.replaceEffect("e", VideoFx.GLITCH)!!.setEffectIntensity("e", 3f)!!
+        assertEquals(VideoFx.GLITCH, p.effects.single().fx)
+        assertEquals(1f, p.effects.single().intensity)
+        p = p.duplicateEffect("e", "e2")!!
+        assertEquals(p.effects[0].endUs, p.effects[1].startUs)
+        assertEquals(31, VideoFx.entries.size)
+        assertEquals(16, TransitionType.entries.size)
+    }
+}

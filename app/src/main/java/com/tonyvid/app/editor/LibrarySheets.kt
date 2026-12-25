@@ -1,0 +1,312 @@
+package com.tonyvid.app.editor
+
+import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.grid.GridCells
+import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
+import androidx.compose.foundation.lazy.grid.items
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.BrokenImage
+import androidx.compose.material.icons.outlined.Contrast
+import androidx.compose.material.icons.outlined.Crop
+import androidx.compose.material.icons.outlined.OpenWith
+import androidx.compose.material.icons.outlined.Palette
+import androidx.compose.material.icons.outlined.Search
+import androidx.compose.material.icons.outlined.Star
+import androidx.compose.material.icons.outlined.SwapHoriz
+import androidx.compose.material.icons.outlined.Tv
+import androidx.compose.material.icons.outlined.WbSunny
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.OutlinedTextFieldDefaults
+import androidx.compose.material3.Slider
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.material3.rememberModalBottomSheetState
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.dp
+import com.tonyvid.app.ui.sheetMaxHeight
+import com.tonyvid.app.ui.theme.Palette
+import com.tonyvid.app.ui.theme.Radius
+import com.tonyvid.app.ui.theme.Space
+import com.tonyvid.core.model.FxCategory
+import com.tonyvid.core.model.MICROS_PER_SECOND
+import com.tonyvid.core.model.TransitionCategory
+import com.tonyvid.core.model.TransitionType
+import com.tonyvid.core.model.VideoFx
+import kotlin.math.roundToInt
+
+/** One tile in a library: a stable key (for favourites), a name and its category's glyph. */
+data class BankItem(val key: String, val label: String, val category: String, val icon: ImageVector, val preview: androidx.compose.ui.graphics.ImageBitmap? = null)
+
+private fun fxIcon(c: FxCategory) = when (c) {
+    FxCategory.MOTION -> Icons.Outlined.OpenWith
+    FxCategory.RETRO -> Icons.Outlined.Tv
+    FxCategory.GLITCH -> Icons.Outlined.BrokenImage
+    FxCategory.LIGHT -> Icons.Outlined.WbSunny
+    FxCategory.COLOUR -> Icons.Outlined.Palette
+    FxCategory.FRAME -> Icons.Outlined.Crop
+}
+
+private fun transitionIcon(c: TransitionCategory) = when (c) {
+    TransitionCategory.BASIC -> Icons.Outlined.Contrast
+    TransitionCategory.MOTION -> Icons.Outlined.SwapHoriz
+    TransitionCategory.GLITCH -> Icons.Outlined.BrokenImage
+}
+
+val EffectItems: List<BankItem> = VideoFx.entries.map { BankItem("fx:${it.name}", it.label, it.category.label, fxIcon(it.category)) }
+
+val TransitionItems: List<BankItem> = TransitionType.entries.map { BankItem("tr:${it.name}", it.label, it.category.label, transitionIcon(it.category)) }
+
+/**
+ * A browsable library: search, category tabs (with Favourites first when there are any), and a
+ * grid of tiles. Tapping a tile applies it; long-pressing stars it. [footer] holds per-library
+ * controls such as strength or length.
+ */
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalFoundationApi::class)
+@Composable
+fun BankSheet(
+    title: String,
+    hint: String,
+    items: List<BankItem>,
+    selectedKey: String?,
+    favourites: Set<String>,
+    onPick: (BankItem) -> Unit,
+    onToggleFavourite: (String) -> Unit,
+    onDone: () -> Unit,
+    footer: @Composable () -> Unit = {},
+) {
+    val categories = buildList {
+        if (items.any { it.key in favourites }) add("Favourites")
+        addAll(items.map { it.category }.distinct())
+    }
+    var tab by remember { mutableIntStateOf(0) }
+    var query by remember { mutableStateOf("") }
+    val tabName = categories.getOrNull(tab.coerceIn(0, categories.size - 1))
+    val shown = when {
+        query.isNotBlank() -> items.filter { it.label.contains(query.trim(), ignoreCase = true) }
+        tabName == "Favourites" -> items.filter { it.key in favourites }
+        else -> items.filter { it.category == tabName }
+    }
+
+    ModalBottomSheet(
+        onDismissRequest = onDone,
+        sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
+        scrimColor = Color.Transparent,
+        containerColor = Palette.surface1,
+    ) {
+        Column(Modifier.fillMaxWidth().heightIn(max = sheetMaxHeight()).padding(horizontal = Space.xl).navigationBarsPadding()) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(title, style = MaterialTheme.typography.titleLarge, modifier = Modifier.weight(1f))
+                TextButton(onClick = onDone) { Text("Done", color = Palette.ink) }
+            }
+            OutlinedTextField(
+                value = query,
+                onValueChange = { query = it },
+                placeholder = { Text("Search ${title.lowercase()}", color = Palette.muted) },
+                leadingIcon = { Icon(Icons.Outlined.Search, null, tint = Palette.muted, modifier = Modifier.size(18.dp)) },
+                singleLine = true,
+                shape = RoundedCornerShape(Radius.control),
+                colors = OutlinedTextFieldDefaults.colors(unfocusedBorderColor = Palette.rule, focusedBorderColor = Palette.ink2),
+                modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp),
+            )
+            if (query.isBlank()) {
+                Row(
+                    Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(top = Space.s),
+                    horizontalArrangement = Arrangement.spacedBy(Space.xl),
+                ) {
+                    categories.forEachIndexed { i, name ->
+                        val on = i == tab
+                        Column(
+                            Modifier.clickable { tab = i }.padding(vertical = Space.s),
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                        ) {
+                            Text(name, style = MaterialTheme.typography.labelLarge, color = if (on) Palette.ink else Palette.muted)
+                            Spacer(Modifier.height(Space.xs))
+                            Box(Modifier.height(2.dp).width(16.dp).background(if (on) Palette.ink else Color.Transparent, RoundedCornerShape(1.dp)))
+                        }
+                    }
+                }
+            }
+            Text(hint, style = MaterialTheme.typography.bodySmall, color = Palette.muted, modifier = Modifier.padding(vertical = Space.xs))
+            LazyVerticalGrid(
+                columns = GridCells.Adaptive(minSize = 76.dp),
+                modifier = Modifier.weight(1f, fill = false).heightIn(max = 280.dp),
+                horizontalArrangement = Arrangement.spacedBy(Space.s),
+                verticalArrangement = Arrangement.spacedBy(Space.m),
+            ) {
+                items(shown, key = { it.key }) { item ->
+                    Tile(
+                        item = item,
+                        selected = item.key == selectedKey,
+                        favourite = item.key in favourites,
+                        onClick = { onPick(item) },
+                        onLongClick = { onToggleFavourite(item.key) },
+                    )
+                }
+            }
+            if (shown.isEmpty()) {
+                Text("Nothing matches “$query”.", style = MaterialTheme.typography.bodyMedium, color = Palette.ink2, modifier = Modifier.padding(vertical = Space.l))
+            }
+            Spacer(Modifier.height(Space.s))
+            footer()
+            Spacer(Modifier.height(Space.l))
+        }
+    }
+}
+
+@OptIn(ExperimentalFoundationApi::class)
+@Composable
+private fun Tile(item: BankItem, selected: Boolean, favourite: Boolean, onClick: () -> Unit, onLongClick: () -> Unit) {
+    Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.combinedClickable(onClick = onClick, onLongClick = onLongClick)) {
+        Box(
+            Modifier
+                .fillMaxWidth()
+                .aspectRatio(1f)
+                .background(Palette.surface2, RoundedCornerShape(Radius.control))
+                .border(if (selected) 2.dp else 1.dp, if (selected) Palette.amber else Palette.hairline, RoundedCornerShape(Radius.control)),
+            contentAlignment = Alignment.Center,
+        ) {
+            if (item.preview != null) {
+                androidx.compose.foundation.Image(
+                    item.preview,
+                    contentDescription = null,
+                    contentScale = androidx.compose.ui.layout.ContentScale.Crop,
+                    modifier = Modifier.matchParentSize().padding(if (selected) 2.dp else 1.dp).clip(RoundedCornerShape(Radius.control - 2.dp)),
+                )
+            } else {
+                Icon(item.icon, null, tint = if (selected) Palette.ink else Palette.ink2, modifier = Modifier.size(24.dp))
+            }
+            if (favourite) {
+                Icon(Icons.Outlined.Star, "Favourite", tint = Palette.ink2, modifier = Modifier.align(Alignment.TopEnd).padding(Space.xs).size(14.dp))
+            }
+        }
+        Spacer(Modifier.height(Space.xs))
+        Text(
+            item.label,
+            style = MaterialTheme.typography.labelMedium,
+            color = if (selected) Palette.ink else Palette.ink2,
+            maxLines = 1,
+            textAlign = TextAlign.Center,
+        )
+    }
+}
+
+/** The video effects library. Tapping a tile adds it at the playhead, or swaps the selected effect. */
+@Composable
+fun EffectsBankSheet(
+    selected: com.tonyvid.core.model.EffectItem?,
+    previews: Map<VideoFx, androidx.compose.ui.graphics.ImageBitmap>,
+    favourites: Set<String>,
+    onPick: (VideoFx) -> Unit,
+    onIntensity: (Float, Boolean) -> Unit,
+    onToggleFavourite: (String) -> Unit,
+    onDone: () -> Unit,
+) {
+    BankSheet(
+        title = "Effects",
+        hint = if (selected == null) "Tap to add at the playhead and preview it. Long-press to star." else "Tap another effect to swap it. Long-press to star.",
+        items = EffectItems.map { item -> item.copy(preview = previews[VideoFx.valueOf(item.key.removePrefix("fx:"))]) },
+        selectedKey = selected?.let { "fx:${it.fx.name}" },
+        favourites = favourites,
+        onPick = { onPick(VideoFx.valueOf(it.key.removePrefix("fx:"))) },
+        onToggleFavourite = onToggleFavourite,
+        onDone = onDone,
+    ) {
+        if (selected != null) {
+            var strength by remember(selected.id) { mutableFloatStateOf(selected.intensity) }
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text("Strength", style = MaterialTheme.typography.bodyMedium, modifier = Modifier.width(80.dp))
+                Slider(
+                    value = strength,
+                    onValueChange = { strength = it; onIntensity(it, false) },
+                    onValueChangeFinished = { onIntensity(strength, true) },
+                    modifier = Modifier.weight(1f),
+                )
+                Text("${(strength * 100).roundToInt()}%", style = MaterialTheme.typography.labelMedium, modifier = Modifier.width(44.dp))
+            }
+        }
+    }
+}
+
+/** The transitions library, for the cut after the selected clip. */
+@Composable
+fun TransitionsBankSheet(
+    current: com.tonyvid.core.model.Transition?,
+    favourites: Set<String>,
+    onApply: (TransitionType?, Long, Boolean) -> Unit,
+    onToggleFavourite: (String) -> Unit,
+    onDone: () -> Unit,
+) {
+    var seconds by remember { mutableFloatStateOf((current?.durationUs ?: 600_000L) / MICROS_PER_SECOND.toFloat()) }
+    var type by remember { mutableStateOf(current?.type) }
+    BankSheet(
+        title = "Transitions",
+        hint = "Tap to apply to this cut and preview it. Long-press to star.",
+        items = TransitionItems,
+        selectedKey = type?.let { "tr:${it.name}" },
+        favourites = favourites,
+        onPick = {
+            type = TransitionType.valueOf(it.key.removePrefix("tr:"))
+            onApply(type, (seconds * MICROS_PER_SECOND).toLong(), false)
+        },
+        onToggleFavourite = onToggleFavourite,
+        onDone = onDone,
+    ) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text("Length", style = MaterialTheme.typography.bodyMedium, modifier = Modifier.width(80.dp))
+            Slider(
+                value = seconds,
+                onValueChange = { seconds = (it * 10).roundToInt() / 10f },
+                onValueChangeFinished = { type?.let { t -> onApply(t, (seconds * MICROS_PER_SECOND).toLong(), false) } },
+                valueRange = 0.2f..2f,
+                modifier = Modifier.weight(1f),
+            )
+            Text("%.1f s".format(seconds), style = MaterialTheme.typography.labelMedium, modifier = Modifier.width(44.dp))
+        }
+        Row(horizontalArrangement = Arrangement.spacedBy(Space.s)) {
+            OutlinedButton(onClick = { onApply(null, 0, false); type = null }, modifier = Modifier.weight(1f), shape = RoundedCornerShape(Radius.control)) { Text("Remove") }
+            OutlinedButton(
+                onClick = { type?.let { onApply(it, (seconds * MICROS_PER_SECOND).toLong(), true) } },
+                enabled = type != null,
+                modifier = Modifier.weight(1f),
+                shape = RoundedCornerShape(Radius.control),
+            ) { Text("Apply to all cuts") }
+        }
+    }
+}
