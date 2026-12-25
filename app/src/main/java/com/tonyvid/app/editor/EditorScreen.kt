@@ -27,6 +27,8 @@ import androidx.compose.material.icons.automirrored.outlined.Redo
 import androidx.compose.material.icons.automirrored.outlined.Undo
 import androidx.compose.material.icons.outlined.AddPhotoAlternate
 import androidx.compose.material.icons.outlined.AutoAwesome
+import androidx.compose.material.icons.outlined.Animation
+import androidx.compose.material.icons.outlined.Palette
 import androidx.compose.material.icons.outlined.ClosedCaption
 import androidx.compose.material.icons.outlined.Dashboard
 import androidx.compose.material.icons.outlined.Colorize
@@ -111,7 +113,7 @@ import com.tonyvid.core.model.FitMode
 import com.tonyvid.core.model.MediaType
 import com.tonyvid.core.model.Project
 
-private enum class Sheet { SPEED, VOLUME, CANVAS, PHOTO_DURATION, EXPORT, FILTERS, ADJUST, FADE, TEXT, TRANSITION, MOTION, SLIP, MIXER, VOICEOVER, PLACEMENT, CHROMA, MASK, SOUND, LUT, CAPTIONS, EFFECTS }
+private enum class Sheet { SPEED, VOLUME, CANVAS, PHOTO_DURATION, EXPORT, FILTERS, ADJUST, FADE, TEXT, TRANSITION, MOTION, SLIP, MIXER, VOICEOVER, PLACEMENT, CHROMA, MASK, SOUND, LUT, CAPTIONS, EFFECTS, ANIMATION, TEXT_STYLES }
 
 @UnstableApi
 @OptIn(ExperimentalMaterial3Api::class)
@@ -294,6 +296,7 @@ fun EditorScreen(viewModel: EditorViewModel, onBack: () -> Unit) {
                         T(Icons.Outlined.AutoAwesome, "Filters", true) { sheet = Sheet.FILTERS },
                         T(Icons.Outlined.Tune, "Adjust", true) { sheet = Sheet.ADJUST },
                         T(Icons.Outlined.Gradient, "LUT", true) { sheet = Sheet.LUT },
+                        T(Icons.Outlined.Animation, "Animation", true) { sheet = Sheet.ANIMATION },
                         T(Icons.Outlined.ZoomIn, "Motion", true) { sheet = Sheet.MOTION },
                         T(Icons.Outlined.SwapHoriz, "Transition", true) { sheet = Sheet.TRANSITION },
                         T(Icons.Outlined.CropFree, if (selectedClip.fit == FitMode.FIT) "Fill" else "Fit", true) {
@@ -337,6 +340,7 @@ fun EditorScreen(viewModel: EditorViewModel, onBack: () -> Unit) {
                 )))
                 selectedText != null -> listOf(ToolGroup("Text", listOf(
                     T(Icons.Outlined.Edit, "Edit", true) { sheet = Sheet.TEXT },
+                    T(Icons.Outlined.Palette, "Styles", true) { sheet = Sheet.TEXT_STYLES },
                     T(Icons.Outlined.ContentCopy, "Duplicate", true, viewModel::duplicateSelected),
                     T(Icons.Outlined.Delete, "Delete", true, viewModel::deleteSelected),
                 )))
@@ -451,6 +455,21 @@ fun EditorScreen(viewModel: EditorViewModel, onBack: () -> Unit) {
                 onDone = { sheet = null },
             )
         }
+        Sheet.ANIMATION -> selectedClip?.let { clip ->
+            AnimationBankSheet(
+                animations = clip.animations,
+                favourites = favourites,
+                onChange = viewModel::setAnimations,
+                onToggleFavourite = viewModel::toggleFavourite,
+                onDone = { sheet = null },
+            )
+        }
+        Sheet.TEXT_STYLES -> TextStylesBankSheet(
+            favourites = favourites,
+            onPick = viewModel::applyTextPreset,
+            onToggleFavourite = viewModel::toggleFavourite,
+            onDone = { sheet = null },
+        )
         Sheet.EFFECTS -> EffectsBankSheet(
             selected = selectedEffect,
             previews = fxPreviews,
@@ -509,6 +528,7 @@ fun EditorScreen(viewModel: EditorViewModel, onBack: () -> Unit) {
         }
         Sheet.EXPORT -> project?.let { p ->
             ExportSheet(
+                onAspect = viewModel::setAspectRatio,
                 initial = p.exportSettings,
                 aspectRatio = p.canvas.aspectRatio,
                 durationUs = p.durationUs,

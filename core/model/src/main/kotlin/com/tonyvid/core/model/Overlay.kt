@@ -62,4 +62,9 @@ enum class AudioEffect(val label: String) {
     BASS_BOOST("Bass boost"),
     TREBLE_BOOST("Treble boost"),
     TELEPHONE("Telephone"),
+    VOICE_HIGH("Chipmunk"),
+    VOICE_LOW("Deep voice"),
+    ROBOT("Robot"),
+    ECHO("Echo"),
+    MEGAPHONE("Megaphone"),
 }

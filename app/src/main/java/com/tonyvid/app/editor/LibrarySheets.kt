@@ -104,7 +104,7 @@ fun BankSheet(
     title: String,
     hint: String,
     items: List<BankItem>,
-    selectedKey: String?,
+    selectedKeys: Set<String>,
     favourites: Set<String>,
     onPick: (BankItem) -> Unit,
     onToggleFavourite: (String) -> Unit,
@@ -173,7 +173,7 @@ fun BankSheet(
                 items(shown, key = { it.key }) { item ->
                     Tile(
                         item = item,
-                        selected = item.key == selectedKey,
+                        selected = item.key in selectedKeys,
                         favourite = item.key in favourites,
                         onClick = { onPick(item) },
                         onLongClick = { onToggleFavourite(item.key) },
@@ -242,7 +242,7 @@ fun EffectsBankSheet(
         title = "Effects",
         hint = if (selected == null) "Tap to add at the playhead and preview it. Long-press to star." else "Tap another effect to swap it. Long-press to star.",
         items = EffectItems.map { item -> item.copy(preview = previews[VideoFx.valueOf(item.key.removePrefix("fx:"))]) },
-        selectedKey = selected?.let { "fx:${it.fx.name}" },
+        selectedKeys = setOfNotNull(selected?.let { "fx:${it.fx.name}" }),
         favourites = favourites,
         onPick = { onPick(VideoFx.valueOf(it.key.removePrefix("fx:"))) },
         onToggleFavourite = onToggleFavourite,
@@ -279,7 +279,7 @@ fun TransitionsBankSheet(
         title = "Transitions",
         hint = "Tap to apply to this cut and preview it. Long-press to star.",
         items = TransitionItems,
-        selectedKey = type?.let { "tr:${it.name}" },
+        selectedKeys = setOfNotNull(type?.let { "tr:${it.name}" }),
         favourites = favourites,
         onPick = {
             type = TransitionType.valueOf(it.key.removePrefix("tr:"))
@@ -309,4 +309,79 @@ fun TransitionsBankSheet(
             ) { Text("Apply to all cuts") }
         }
     }
+}
+
+private fun animIcon(k: com.tonyvid.core.model.AnimKind) = when (k) {
+    com.tonyvid.core.model.AnimKind.IN -> Icons.Outlined.OpenWith
+    com.tonyvid.core.model.AnimKind.OUT -> Icons.Outlined.SwapHoriz
+    com.tonyvid.core.model.AnimKind.COMBO -> Icons.Outlined.Contrast
+}
+
+/** Clip animations: one In, one Out and one Combo can be on at once. Tapping an active one turns it off. */
+@Composable
+fun AnimationBankSheet(
+    animations: com.tonyvid.core.model.ClipAnimations,
+    favourites: Set<String>,
+    onChange: (com.tonyvid.core.model.ClipAnimations) -> Unit,
+    onToggleFavourite: (String) -> Unit,
+    onDone: () -> Unit,
+) {
+    var current by remember { mutableStateOf(animations) }
+    val items = com.tonyvid.core.model.ClipAnim.entries.map { BankItem("an:${it.name}", it.label, it.kind.label, animIcon(it.kind)) }
+    BankSheet(
+        title = "Animation",
+        hint = "Tap to try one on the clip. Tap again to remove. One of each kind.",
+        items = items,
+        selectedKeys = setOfNotNull(current.animIn, current.animOut, current.combo).map { "an:${it.name}" }.toSet(),
+        favourites = favourites,
+        onPick = { item ->
+            val anim = com.tonyvid.core.model.ClipAnim.valueOf(item.key.removePrefix("an:"))
+            val existing = when (anim.kind) {
+                com.tonyvid.core.model.AnimKind.IN -> current.animIn
+                com.tonyvid.core.model.AnimKind.OUT -> current.animOut
+                com.tonyvid.core.model.AnimKind.COMBO -> current.combo
+            }
+            current = current.with(if (existing == anim) null else anim, anim.kind)
+            onChange(current)
+        },
+        onToggleFavourite = onToggleFavourite,
+        onDone = onDone,
+    ) {
+        if (current.animIn != null || current.animOut != null) {
+            if (current.animIn != null) DurationRow("In", current.inUs) { current = current.copy(inUs = it); onChange(current) }
+            if (current.animOut != null) DurationRow("Out", current.outUs) { current = current.copy(outUs = it); onChange(current) }
+        }
+    }
+}
+
+@Composable
+private fun DurationRow(label: String, valueUs: Long, onChange: (Long) -> Unit) {
+    var seconds by remember(label) { mutableFloatStateOf(valueUs / MICROS_PER_SECOND.toFloat()) }
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        Text(label, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.width(48.dp))
+        Slider(
+            value = seconds,
+            onValueChange = { seconds = (it * 10).roundToInt() / 10f },
+            onValueChangeFinished = { onChange((seconds * MICROS_PER_SECOND).toLong()) },
+            valueRange = 0.2f..2f,
+            modifier = Modifier.weight(1f),
+        )
+        Text("%.1f s".format(seconds), style = MaterialTheme.typography.labelMedium, modifier = Modifier.width(44.dp))
+    }
+}
+
+/** Ready-made title looks for the selected text. */
+@Composable
+fun TextStylesBankSheet(favourites: Set<String>, onPick: (com.tonyvid.core.model.TextPreset) -> Unit, onToggleFavourite: (String) -> Unit, onDone: () -> Unit) {
+    var picked by remember { mutableStateOf<String?>(null) }
+    BankSheet(
+        title = "Text styles",
+        hint = "Tap to restyle the selected title. Its words and timing stay.",
+        items = com.tonyvid.core.model.TextPreset.entries.map { BankItem("ts:${it.name}", it.label, "Styles", Icons.Outlined.Palette) },
+        selectedKeys = setOfNotNull(picked),
+        favourites = favourites,
+        onPick = { picked = it.key; onPick(com.tonyvid.core.model.TextPreset.valueOf(it.key.removePrefix("ts:"))) },
+        onToggleFavourite = onToggleFavourite,
+        onDone = onDone,
+    )
 }

@@ -129,6 +129,7 @@ data class Clip(
     /** Placement and keying when this clip is a picture-in-picture layer. */
     val overlay: OverlayStyle = OverlayStyle(),
     val audioEffect: AudioEffect = AudioEffect.NONE,
+    val animations: ClipAnimations = ClipAnimations(),
 ) {
     init {
         require(sourceStartUs >= 0) { "sourceStartUs must be >= 0" }

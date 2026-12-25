@@ -76,3 +76,5 @@ fun Project.cuts(): List<Pair<Micros, Transition?>> {
     val starts = mainTrack.startTimesUs()
     return (1 until clips.size).map { i -> starts[i] to clips[i - 1].transitionOut }
 }
+
+fun Project.setAnimations(clipId: String, animations: ClipAnimations): Project? = updateMainClip(clipId) { it.copy(animations = animations) }

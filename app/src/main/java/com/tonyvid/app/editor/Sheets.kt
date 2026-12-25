@@ -175,6 +175,7 @@ private fun aspectHint(ratio: AspectRatio) = when (ratio) {
 
 @Composable
 fun ExportSheet(
+    onAspect: (AspectRatio) -> Unit,
     initial: ExportSettings,
     aspectRatio: AspectRatio,
     durationUs: Long,
@@ -183,6 +184,21 @@ fun ExportSheet(
 ) {
     var settings by remember { mutableStateOf(initial) }
     EditorSheet("Export", onDismiss) {
+        var preset by remember { mutableStateOf<com.tonyvid.core.model.ExportPreset?>(null) }
+        Text("For", style = MaterialTheme.typography.titleSmall)
+        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            com.tonyvid.core.model.ExportPreset.entries.forEach { p ->
+                FilterChip(selected = preset == p, onClick = { preset = p; settings = p.settings.copy(hdr = false) }, label = { Text(p.label) })
+            }
+        }
+        val wanted = preset?.aspect
+        if (wanted != null && wanted != aspectRatio) {
+            Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(top = 4.dp)) {
+                Text("Your canvas is ${aspectRatio.label}; ${preset?.label} uses ${wanted.label}.", style = MaterialTheme.typography.bodySmall, color = Palette.ink2, modifier = Modifier.weight(1f))
+                TextButton(onClick = { onAspect(wanted) }) { Text("Use ${wanted.label}") }
+            }
+        }
+        Spacer(Modifier.height(12.dp))
         Text("Resolution", style = MaterialTheme.typography.titleSmall)
         FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             Resolution.entries.forEach { r ->

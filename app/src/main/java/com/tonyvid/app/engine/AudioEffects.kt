@@ -79,12 +79,16 @@ class AudioEffectProcessor(private val effect: AudioEffect) : BaseAudioProcessor
     private var channels = 1
     private var sampleRate = 48_000
     private var isFloat = false
+    private var delay: Array<DoubleArray> = emptyArray()
+    private var delayPos = 0
+    private var sampleIndex = 0L
 
     override fun onConfigure(inputAudioFormat: AudioProcessor.AudioFormat): AudioProcessor.AudioFormat {
         if (inputAudioFormat.encoding != C.ENCODING_PCM_16BIT && inputAudioFormat.encoding != C.ENCODING_PCM_FLOAT) {
             throw AudioProcessor.UnhandledAudioFormatException(inputAudioFormat)
         }
-        if (effect == AudioEffect.NONE) return AudioProcessor.AudioFormat.NOT_SET
+        // Pitch effects are done by Media3's Sonic processor (see [audioEffectChain]).
+        if (effect == AudioEffect.NONE || effect == AudioEffect.VOICE_HIGH || effect == AudioEffect.VOICE_LOW) return AudioProcessor.AudioFormat.NOT_SET
         channels = inputAudioFormat.channelCount
         sampleRate = inputAudioFormat.sampleRate
         isFloat = inputAudioFormat.encoding == C.ENCODING_PCM_FLOAT
@@ -98,7 +102,14 @@ class AudioEffectProcessor(private val effect: AudioEffect) : BaseAudioProcessor
             AudioEffect.BASS_BOOST -> listOf(Biquad.lowShelf(110.0, 6.0, r, ch))
             AudioEffect.TREBLE_BOOST -> listOf(Biquad.highShelf(6000.0, 5.0, r, ch))
             AudioEffect.TELEPHONE -> listOf(Biquad.highPass(400.0, r, ch), Biquad.highPass(400.0, r, ch), Biquad.lowPass(3200.0, r, ch), Biquad.lowPass(3200.0, r, ch))
+            AudioEffect.ROBOT -> listOf(Biquad.highPass(150.0, r, ch), Biquad.peak(1500.0, 4.0, r, ch))
+            AudioEffect.ECHO -> listOf(Biquad.highPass(60.0, r, ch))
+            AudioEffect.MEGAPHONE -> listOf(Biquad.highPass(600.0, r, ch), Biquad.highPass(600.0, r, ch), Biquad.lowPass(3500.0, r, ch), Biquad.peak(1800.0, 6.0, r, ch))
+            AudioEffect.VOICE_HIGH, AudioEffect.VOICE_LOW -> emptyList()
         }
+        delay = if (effect == AudioEffect.ECHO) Array(ch) { DoubleArray((r * 0.28).toInt().coerceAtLeast(1)) } else emptyArray()
+        delayPos = 0
+        sampleIndex = 0L
         gate = effect == AudioEffect.NOISE_GATE
         envelope = DoubleArray(ch)
         gateGain = DoubleArray(ch) { 1.0 }
@@ -124,14 +135,32 @@ class AudioEffectProcessor(private val effect: AudioEffect) : BaseAudioProcessor
                 gateGain[ch] += (target - gateGain[ch]) * (if (target > gateGain[ch]) attack else release)
                 x *= gateGain[ch]
             }
+            when (effect) {
+                // Ring modulation at 55 Hz gives the metallic voice.
+                AudioEffect.ROBOT -> x = 0.35 * x + 0.9 * x * kotlin.math.sin(2 * PI * 55.0 * sampleIndex / sampleRate)
+                AudioEffect.ECHO -> {
+                    val line = delay[ch]
+                    val echoed = line[delayPos]
+                    line[delayPos] = x + echoed * 0.38
+                    x += echoed * 0.45
+                }
+                AudioEffect.MEGAPHONE -> x = kotlin.math.tanh(x * 3.0) / kotlin.math.tanh(3.0) * 0.8
+                else -> Unit
+            }
             if (isFloat) out.putFloat(x.toFloat()) else out.putShort((x.coerceIn(-1.0, 1.0) * 32767).toInt().toShort())
             ch = (ch + 1) % channels
+            if (ch == 0) {
+                sampleIndex++
+                if (delay.isNotEmpty()) delayPos = (delayPos + 1) % delay[0].size
+            }
         }
         out.flip()
     }
 
     override fun onFlush(streamMetadata: AudioProcessor.StreamMetadata) {
         filters.forEach { it.reset() }
+        delay.forEach { it.fill(0.0) }
+        delayPos = 0
         envelope.fill(0.0)
         gateGain.fill(1.0)
     }
@@ -139,4 +168,13 @@ class AudioEffectProcessor(private val effect: AudioEffect) : BaseAudioProcessor
     private companion object {
         const val GATE_THRESHOLD = 0.0056 // about -45 dBFS
     }
+}
+
+/** The processors for an [AudioEffect]: pitch effects use Media3's Sonic, the rest use [AudioEffectProcessor]. */
+@UnstableApi
+fun audioEffectChain(effect: AudioEffect): List<AudioProcessor> = when (effect) {
+    AudioEffect.NONE -> emptyList()
+    AudioEffect.VOICE_HIGH -> listOf(androidx.media3.common.audio.SonicAudioProcessor().apply { setPitch(1.6f) })
+    AudioEffect.VOICE_LOW -> listOf(androidx.media3.common.audio.SonicAudioProcessor().apply { setPitch(0.72f) })
+    else -> listOf(AudioEffectProcessor(effect))
 }

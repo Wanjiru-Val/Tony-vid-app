@@ -14,6 +14,7 @@ import com.tonyvid.core.model.Project
 import com.tonyvid.core.model.Transform
 import com.tonyvid.core.model.TransitionType
 import com.tonyvid.core.model.cuts
+import com.tonyvid.core.model.frameAt
 import kotlin.math.abs
 import kotlin.math.max
 import kotlin.math.min
@@ -36,7 +37,7 @@ internal data class TimelineFrame(
  * touches the model.
  */
 internal class TimelinePlan(project: Project) {
-    private data class Span(val startUs: Long, val endUs: Long, val motion: com.tonyvid.core.model.Motion)
+    private data class Span(val startUs: Long, val endUs: Long, val motion: com.tonyvid.core.model.Motion, val animations: com.tonyvid.core.model.ClipAnimations)
 
     private val spans: List<Span>
     private val cuts = project.cuts().mapNotNull { (at, t) -> t?.let { at to it } }
@@ -46,10 +47,10 @@ internal class TimelinePlan(project: Project) {
 
     init {
         val starts = project.mainTrack.startTimesUs()
-        spans = project.mainTrack.clips.mapIndexed { i, c -> Span(starts[i], starts[i] + c.durationUs, c.motion) }
+        spans = project.mainTrack.clips.mapIndexed { i, c -> Span(starts[i], starts[i] + c.durationUs, c.motion, c.animations) }
     }
 
-    val isEmpty: Boolean = spans.none { it.motion.preset != com.tonyvid.core.model.MotionPreset.NONE } && cuts.isEmpty() &&
+    val isEmpty: Boolean = spans.none { it.motion.preset != com.tonyvid.core.model.MotionPreset.NONE || !it.animations.isEmpty } && cuts.isEmpty() &&
         fadeInUs <= 0 && fadeOutUs <= 0
 
     fun frameAt(timeUs: Long): TimelineFrame {
@@ -58,6 +59,19 @@ internal class TimelinePlan(project: Project) {
         var mix = 1f - transform.opacity
         var color = 0f
         var blur = 0f
+        // Clip animations (in, out, combo) layer on top of the clip's motion.
+        span?.takeIf { !it.animations.isEmpty }?.let { sp ->
+            val a = sp.animations.frameAt(timeUs - sp.startUs, sp.endUs - sp.startUs)
+            transform = Transform(
+                scale = transform.scale * a.transform.scale,
+                x = transform.x + a.transform.x,
+                y = transform.y + a.transform.y,
+                rotation = transform.rotation + a.transform.rotation,
+                opacity = transform.opacity,
+            )
+            mix = max(mix, a.toBlack)
+            blur = max(blur, a.blur)
+        }
         var mirror = false
 
         for ((at, transition) in cuts) {

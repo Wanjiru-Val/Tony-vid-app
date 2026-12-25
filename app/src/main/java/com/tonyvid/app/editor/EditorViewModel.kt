@@ -25,6 +25,7 @@ import com.tonyvid.core.model.Micros
 import com.tonyvid.core.model.Project
 import com.tonyvid.core.model.TextItem
 import com.tonyvid.core.model.addEffect
+import com.tonyvid.core.model.setAnimations
 import com.tonyvid.core.model.duplicateEffect
 import com.tonyvid.core.model.moveEffect
 import com.tonyvid.core.model.removeEffect
@@ -825,6 +826,25 @@ class EditorViewModel(private val app: Application, private val projectId: Strin
             }
             if (result != null) _fxPreviews.value = result.mapValues { (_, b) -> b.asImageBitmap() }
         }
+    }
+
+    /** Tries clip animations live; the preview replays the clip from its start. */
+    fun setAnimations(animations: com.tonyvid.core.model.ClipAnimations) {
+        val id = selectedId(SelectionKind.MAIN) ?: return
+        edit { it.setAnimations(id, animations) }
+        val project = current ?: return
+        val index = project.mainTrack.clips.indexOfFirst { it.id == id }
+        val start = project.mainTrack.startTimesUs().getOrNull(index) ?: return
+        val clip = project.mainTrack.clips[index]
+        // Show the ending when only an out animation is set.
+        val from = if (animations.animIn == null && animations.animOut != null) (start + clip.durationUs - animations.outUs - 300_000).coerceAtLeast(start) else start
+        playFrom(from)
+    }
+
+    fun applyTextPreset(preset: com.tonyvid.core.model.TextPreset) {
+        val id = selectedId(SelectionKind.TEXT) ?: return
+        edit { it.editText(id) { t -> preset.applyTo(t) } }
+        current?.texts?.firstOrNull { it.id == id }?.let { playFrom(it.startUs) }
     }
 
     private fun playFrom(timeUs: Micros) {

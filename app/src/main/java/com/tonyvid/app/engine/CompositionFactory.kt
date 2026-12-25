@@ -130,8 +130,7 @@ object CompositionFactory {
                 LayerAlphaEffect(clip.overlay.chromaKey, clip.overlay.mask),
             )
             val gain = GainPlan(clip.volume, clip.durationUs, clip.fadeInUs, clip.fadeOutUs, emptyList(), 1f)
-            val audio = listOfNotNull<AudioProcessor>(
-                clip.audioEffect.takeIf { it != AudioEffect.NONE }?.let { AudioEffectProcessor(it) },
+            val audio = audioEffectChain(clip.audioEffect) + listOfNotNull<AudioProcessor>(
                 GainProcessor(PlanGainProvider(gain)).takeIf { !gain.isUnity },
             )
             val item = EditedMediaItem.Builder(mediaItem)
@@ -177,8 +176,7 @@ object CompositionFactory {
         val builder = EditedMediaItem.Builder(mediaItem).setDurationUs(clip.sourceDurationUs)
         if (clip.speed != 1f) builder.setSpeed(ConstantSpeedProvider(clip.speed))
         if (clip.volume == 0f) builder.setRemoveAudio(true)
-        val processors = listOfNotNull<AudioProcessor>(
-            clip.audioEffect.takeIf { it != AudioEffect.NONE }?.let { AudioEffectProcessor(it) },
+        val processors = audioEffectChain(clip.audioEffect) + listOfNotNull<AudioProcessor>(
             GainProcessor(PlanGainProvider(gain)).takeIf { !gain.isUnity },
         )
         return builder.setEffects(Effects(processors, emptyList())).build()
@@ -229,8 +227,7 @@ object CompositionFactory {
         val silent = removeAudio || clip.volume == 0f
         if (silent) builder.setRemoveAudio(true)
 
-        val audioProcessors = if (silent) emptyList() else listOfNotNull<AudioProcessor>(
-            clip.audioEffect.takeIf { it != AudioEffect.NONE }?.let { AudioEffectProcessor(it) },
+        val audioProcessors = if (silent) emptyList() else audioEffectChain(clip.audioEffect) + listOfNotNull<AudioProcessor>(
             GainProcessor(PlanGainProvider(gain)).takeIf { !gain.isUnity },
         )
         val background = project.canvas.background

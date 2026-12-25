@@ -103,3 +103,34 @@ class EffectEditsTest {
         assertEquals(16, TransitionType.entries.size)
     }
 }
+
+class ClipAnimationTest {
+    private val s = MICROS_PER_SECOND
+
+    @Test
+    fun inAndOutSettleAndLeave() {
+        val a = ClipAnimations(animIn = ClipAnim.SLIDE_LEFT_IN, animOut = ClipAnim.FADE_OUT)
+        assertEquals(1f, a.frameAt(0, 4 * s).transform.x, 0.001f)
+        assertEquals(0f, a.frameAt(1 * s, 4 * s).transform.x, 0.001f)
+        assertEquals(0f, a.frameAt(2 * s, 4 * s).toBlack, 0.001f)
+        assertEquals(1f, a.frameAt(4 * s, 4 * s).toBlack, 0.001f)
+    }
+
+    @Test
+    fun shortClipsSplitTheTime() {
+        val a = ClipAnimations(animIn = ClipAnim.FADE_IN, inUs = 2 * s, animOut = ClipAnim.FADE_OUT, outUs = 2 * s)
+        // 1 s clip: in and out get half each, so the middle is clear.
+        assertEquals(0f, a.frameAt(500_000, 1 * s).toBlack, 0.001f)
+    }
+
+    @Test
+    fun presetsKeepWordsAndTiming() {
+        val t = TextItem(id = "t", text = "Hello", startUs = 3 * s, durationUs = 2 * s)
+        TextPreset.entries.forEach { p ->
+            val styled = p.applyTo(t)
+            assertEquals("Hello", styled.text)
+            assertEquals(3 * s, styled.startUs)
+            assertEquals(2 * s, styled.durationUs)
+        }
+    }
+}
