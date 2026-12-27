@@ -488,6 +488,7 @@ fun EditorScreen(viewModel: EditorViewModel, onBack: () -> Unit) {
             )
         }
         Sheet.TEXT_STYLES -> TextStylesBankSheet(
+            sample = selectedText,
             favourites = favourites,
             onPick = viewModel::applyTextPreset,
             onToggleFavourite = viewModel::toggleFavourite,

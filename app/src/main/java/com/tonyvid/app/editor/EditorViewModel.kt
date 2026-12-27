@@ -826,7 +826,7 @@ class EditorViewModel(private val app: Application, private val projectId: Strin
 
     private val previewThread = java.util.concurrent.Executors.newSingleThreadExecutor().asCoroutineDispatcher()
     private var fxRenderer: com.tonyvid.app.engine.FxPreviewRenderer? = null
-    private val _fxPreviews = MutableStateFlow<Map<com.tonyvid.core.model.VideoFx, androidx.compose.ui.graphics.ImageBitmap>>(emptyMap())
+    internal val _fxPreviews = MutableStateFlow<Map<com.tonyvid.core.model.VideoFx, androidx.compose.ui.graphics.ImageBitmap>>(emptyMap())
     /** Still previews of each library effect on the frame under the playhead. Empty if they can't be made. */
     val fxPreviews: StateFlow<Map<com.tonyvid.core.model.VideoFx, androidx.compose.ui.graphics.ImageBitmap>> = _fxPreviews.asStateFlow()
 

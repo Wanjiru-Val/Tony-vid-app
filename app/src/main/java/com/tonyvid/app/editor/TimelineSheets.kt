@@ -288,9 +288,9 @@ fun BeatSheet(
                 }
                 SectionLabel("Mark")
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    OutlinedButton(onClick = { onMark(1) }, modifier = Modifier.weight(1f)) { Text("Every beat") }
-                    OutlinedButton(onClick = { onMark(2) }, modifier = Modifier.weight(1f)) { Text("Every 2nd") }
-                    OutlinedButton(onClick = { onMark(4) }, modifier = Modifier.weight(1f)) { Text("Every bar") }
+                    OutlinedButton(onClick = { onMark(1) }, modifier = Modifier.weight(1f), contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 6.dp)) { Text("Every beat", maxLines = 1, softWrap = false) }
+                    OutlinedButton(onClick = { onMark(2) }, modifier = Modifier.weight(1f), contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 6.dp)) { Text("Every 2nd", maxLines = 1, softWrap = false) }
+                    OutlinedButton(onClick = { onMark(4) }, modifier = Modifier.weight(1f), contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 6.dp)) { Text("Every bar", maxLines = 1, softWrap = false) }
                 }
                 SectionLabel("Cut to the beat")
                 Text(

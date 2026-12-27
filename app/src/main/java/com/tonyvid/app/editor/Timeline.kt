@@ -84,7 +84,7 @@ import kotlin.math.max
 import kotlin.math.roundToInt
 
 private val ClipHeight = 56.dp
-private val RulerHeight = 22.dp
+private val RulerHeight = 28.dp
 private val HandleWidth = 14.dp
 
 /**
@@ -384,17 +384,12 @@ private fun Ruler(totalWidthPx: Float, pxPerSecond: Float, scroll: ScrollState, 
             }
             i++
         }
-        // Markers: small downward triangles.
-        val markerColor = Palette.ink2
+        // Markers: small dots in their own row under the time labels, so dense beat markers stay readable.
+        val markerY = 17.dp.toPx()
         for (m in markers) {
             val x = m / MICROS_PER_SECOND.toFloat() * pxPerSecond
-            val path = androidx.compose.ui.graphics.Path().apply {
-                moveTo(x - 5.dp.toPx(), 0f)
-                lineTo(x + 5.dp.toPx(), 0f)
-                lineTo(x, 9.dp.toPx())
-                close()
-            }
-            drawPath(path, markerColor)
+            if (x < visibleStart - 10f || x > visibleEnd + 10f) continue
+            drawCircle(Palette.ink2, radius = 2.dp.toPx(), center = Offset(x, markerY))
         }
     }
 }
