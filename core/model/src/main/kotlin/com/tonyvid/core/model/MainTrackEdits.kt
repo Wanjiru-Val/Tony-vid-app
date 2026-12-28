@@ -110,3 +110,21 @@ fun Project.setClipDuration(clipId: String, durationUs: Micros): Project? {
     val sourceLength = (durationUs * clip.speed.toDouble()).toLong()
     return trimClip(clipId, clip.sourceStartUs, clip.sourceStartUs + sourceLength)
 }
+
+/**
+ * Points every clip that used [oldUri] at [newUri] (a moved or replacement file). Trims that still
+ * fit the new file are kept; ones that run past its end keep their length from the start.
+ */
+fun Project.relinkMedia(oldUri: String, newUri: String, newDurationUs: Micros, mimeType: String?): Project = copy(
+    tracks = tracks.map { t ->
+        t.copy(clips = t.clips.map { c ->
+            if (c.mediaUri != oldUri) c
+            else {
+                val duration = if (c.mediaType == MediaType.IMAGE) c.sourceDurationUs else newDurationUs.coerceAtLeast(Clip.MIN_DURATION_US)
+                val length = c.sourceLengthUs.coerceAtMost(duration)
+                val start = if (c.sourceEndUs <= duration) c.sourceStartUs else 0L
+                c.copy(mediaUri = newUri, mimeType = mimeType ?: c.mimeType, sourceDurationUs = duration, sourceStartUs = start, sourceEndUs = start + length)
+            }
+        })
+    },
+)

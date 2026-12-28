@@ -98,8 +98,11 @@ class ExportService : Service() {
             } catch (e: CancellationException) {
                 ExportManager.State.Idle
             } catch (e: Exception) {
-                showFailed(e.message ?: e.javaClass.simpleName)
-                ExportManager.State.Failed(projectId, e.message ?: e.javaClass.simpleName)
+                val settings = runCatching { ProjectStore(filesDir).load(projectId)?.exportSettings }.getOrNull() ?: com.tonyvid.core.model.ExportSettings()
+                val message = (e as? androidx.media3.transformer.ExportException)?.let { ExportErrors.describe(it.errorCode, settings) }
+                    ?: e.message ?: "The export stopped unexpectedly. Try again."
+                showFailed(message)
+                ExportManager.State.Failed(projectId, message)
             }
             ExportManager.mutableState.value = state
             ServiceCompat.stopForeground(this@ExportService, ServiceCompat.STOP_FOREGROUND_REMOVE)

@@ -23,6 +23,7 @@ See [docs/SPEC.md](docs/SPEC.md) for the product spec and milestones.
 - **CapCut-style essentials:** clip animations (in, out, combo), speed ramps (montage, hero, bullet, jump cut and more), text style library, voice effects (chipmunk, deep, robot, echo, megaphone), export presets for TikTok/Reels, YouTube, Instagram and WhatsApp.
 - **Beat sync:** waveforms on audio tracks; finds the tempo and beats of your music, marks them, and fits clips so cuts land on the beat.
 - **Smooth 4K/8K:** heavy clips get a light stand-in copy for the preview; export uses the originals.
+- **Your work is safe:** every save keeps the previous one as a backup, and a damaged project falls back to it (or is kept and reported, never dropped); clips whose files were moved or deleted are flagged with a Relink button; edits are saved the moment the app goes to the background; export failures say what happened and what to try.
 - **Export:** 720p to 4K, 24–60 fps, H.264 or HEVC (optionally keeping HDR), three quality levels; runs in the background with a progress notification; saved to Gallery › Movies › Video Editor.
 
 Not yet: reverse playback, cross-dissolve and slide transitions (they need two clips on screen at once), blend modes, background removal, beat detection, proxy files — see the status section in the spec.

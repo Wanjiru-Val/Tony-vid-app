@@ -201,6 +201,10 @@ fun EditorScreen(viewModel: EditorViewModel, onBack: () -> Unit) {
     val favourites by viewModel.favourites.collectAsStateWithLifecycle()
     val fxPreviews by viewModel.fxPreviews.collectAsStateWithLifecycle()
     val audioInfo by viewModel.audioInfo.collectAsStateWithLifecycle()
+    val missingMedia by viewModel.missingMedia.collectAsStateWithLifecycle()
+    val relinkPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri -> uri?.let(viewModel::relink) }
+    // Save at once when the app leaves the screen, so a killed app loses nothing.
+    androidx.lifecycle.compose.LifecycleEventEffect(androidx.lifecycle.Lifecycle.Event.ON_STOP) { viewModel.saveNow() }
     LaunchedEffect(sheet) { if (sheet == Sheet.EFFECTS) viewModel.loadFxPreviews() }
 
     Scaffold(
@@ -230,6 +234,21 @@ fun EditorScreen(viewModel: EditorViewModel, onBack: () -> Unit) {
             return@Scaffold
         }
         Column(Modifier.fillMaxSize().padding(padding)) {
+            if (missingMedia.isNotEmpty()) {
+                val count = project.tracks.sumOf { t -> t.clips.count { it.mediaUri in missingMedia } }
+                Row(
+                    Modifier.fillMaxWidth().padding(horizontal = Space.l, vertical = Space.xs).background(Palette.surface2, RoundedCornerShape(Radius.control)).padding(start = Space.m),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text(
+                        if (count == 1) "1 clip can't find its file." else "$count clips can't find their files.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = Palette.ink,
+                        modifier = Modifier.weight(1f),
+                    )
+                    TextButton(onClick = { relinkPicker.launch(arrayOf("video/*", "image/*", "audio/*")) }) { Text("Relink", color = Palette.ink) }
+                }
+            }
             Preview(
                 viewModel = viewModel,
                 project = project,
@@ -278,6 +297,7 @@ fun EditorScreen(viewModel: EditorViewModel, onBack: () -> Unit) {
                 onMoveEffect = viewModel::moveEffectTransient,
                 onTrimEffect = viewModel::trimEffectTransient,
                 waveforms = audioInfo.mapValues { it.value.peaks },
+                missing = missingMedia,
                 onTrimText = viewModel::trimTextTransient,
                 onGestureEnd = viewModel::commitTransient,
                 onCutTap = { clipId -> viewModel.selectCut(clipId); sheet = Sheet.TRANSITION },

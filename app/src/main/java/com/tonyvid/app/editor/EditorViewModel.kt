@@ -25,6 +25,7 @@ import com.tonyvid.core.model.Micros
 import com.tonyvid.core.model.Project
 import com.tonyvid.core.model.TextItem
 import com.tonyvid.core.model.addEffect
+import com.tonyvid.core.model.relinkMedia
 import com.tonyvid.core.model.setSpeedCurve
 import com.tonyvid.core.model.sourceOffsetFor
 import com.tonyvid.core.model.addBeatMarkers
@@ -151,6 +152,7 @@ class EditorViewModel(private val app: Application, private val projectId: Strin
             history = EditHistory(project)
             publish(project)
             preview.setProject(project)
+            checkMedia(project)
         }
         // Swap stand-in copies into the preview as they become ready.
         viewModelScope.launch {
@@ -902,6 +904,44 @@ class EditorViewModel(private val app: Application, private val projectId: Strin
     fun fitClipsToBeats() = edit("Add beat markers first.") { it.fitClipsToMarkers() }
 
     fun clearMarkers() = edit("There are no markers.") { p -> if (p.markers.isEmpty()) null else p.copy(markers = emptyList()) }
+
+    private val _missingMedia = MutableStateFlow<Set<String>>(emptySet())
+    /** Media files the project uses that can't be opened (moved, deleted or access lost). */
+    val missingMedia: StateFlow<Set<String>> = _missingMedia.asStateFlow()
+
+    private fun checkMedia(project: Project) {
+        viewModelScope.launch {
+            val uris = project.tracks.flatMap { t -> t.clips.map { it.mediaUri } }.distinct()
+            _missingMedia.value = withContext(Dispatchers.IO) { uris.filterNot(::canOpen).toSet() }
+        }
+    }
+
+    private fun canOpen(uri: String): Boolean = runCatching {
+        val u = Uri.parse(uri)
+        if (u.scheme == "file") java.io.File(u.path!!).exists()
+        else app.contentResolver.openFileDescriptor(u, "r")?.use { true } ?: false
+    }.getOrDefault(false)
+
+    /** Points every clip using the first missing file at [replacement]. */
+    fun relink(replacement: Uri) {
+        val missing = _missingMedia.value.firstOrNull() ?: return
+        viewModelScope.launch {
+            val probed = probe.toClips(listOf(replacement)).first.firstOrNull() ?: run {
+                showMessage("That file couldn't be read. Try another.")
+                return@launch
+            }
+            edit { it.relinkMedia(missing, probed.mediaUri, probed.sourceDurationUs, probed.mimeType) }
+            current?.let(::checkMedia)
+            showMessage("Relinked. ${(_missingMedia.value - missing).size.let { if (it == 0) "Everything is found." else "$it more to relink." }}")
+        }
+    }
+
+    /** Saves straight away, e.g. when the app goes to the background. */
+    fun saveNow() {
+        val project = current ?: return
+        saveJob?.cancel()
+        CoroutineScope(Dispatchers.IO).launch { withContext(NonCancellable) { store.save(project) } }
+    }
 
     private fun playFrom(timeUs: Micros) {
         viewModelScope.launch {

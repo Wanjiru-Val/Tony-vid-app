@@ -29,8 +29,15 @@ class LibraryViewModel(app: Application) : AndroidViewModel(app) {
         refresh()
     }
 
+    private val _damaged = MutableStateFlow<List<String>>(emptyList())
+    /** Project files that couldn't be read, even from their backup. They are kept on disk. */
+    val damaged: StateFlow<List<String>> = _damaged.asStateFlow()
+
+    fun damagedText(id: String): String? = runCatching { store.damagedFile(id).readText() }.getOrNull()
+
     fun refresh() = viewModelScope.launch {
         _projects.value = store.list()
+        _damaged.value = store.unreadable()
         _templates.value = assets.templates()
     }
 

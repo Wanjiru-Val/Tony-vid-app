@@ -145,7 +145,15 @@ class NewFeaturesScreenshotTest {
         File(app.filesDir, "last-crash.txt").writeText("Video Editor crash report\n(sample)")
         val now = System.currentTimeMillis()
         val projects = listOf(project(), Project(id = "2", name = "Birthday reel", createdAtMs = 0, updatedAtMs = now - 86_400_000, canvas = ProjectCanvas(AspectRatio.PORTRAIT_9_16)))
-        compose.setContent { AppTheme { LibraryScreen(projects, emptyList(), {}, { _, _ -> }, {}, {}, { _, _ -> }, {}, {}) } }
+        compose.setContent {
+            AppTheme {
+                LibraryScreen(
+                    projects = projects, templates = emptyList(), damaged = listOf("old-project"),
+                    onCreate = {}, onCreateFromTemplate = { _, _ -> }, onDeleteTemplate = {}, onOpen = {},
+                    onRename = { _, _ -> }, onDuplicate = {}, onDelete = {},
+                )
+            }
+        }
         compose.mainClock.advanceTimeBy(1_000)
         shot(null, "a-crash-report.png")
     }

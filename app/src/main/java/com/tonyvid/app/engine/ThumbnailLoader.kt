@@ -11,6 +11,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.launch
 
 /** Loads small frames for the timeline filmstrip, with a memory cache. */
 class ThumbnailLoader(private val context: Context) {
@@ -63,9 +64,14 @@ class ThumbnailLoader(private val context: Context) {
     private fun retrieverFor(uri: String): MediaMetadataRetriever =
         retrievers.getOrPut(uri) { MediaMetadataRetriever().apply { setDataSource(context, Uri.parse(uri)) } }
 
+    /** Waits for any frame being read, so a retriever is never released while in use. */
     fun release() {
-        retrievers.values.forEach { it.release() }
-        retrievers.clear()
-        cache.evictAll()
+        kotlinx.coroutines.CoroutineScope(Dispatchers.IO).launch {
+            mutex.withLock {
+                retrievers.values.forEach { it.release() }
+                retrievers.clear()
+                cache.evictAll()
+            }
+        }
     }
 }

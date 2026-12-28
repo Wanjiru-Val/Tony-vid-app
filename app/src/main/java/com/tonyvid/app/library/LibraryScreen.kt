@@ -70,6 +70,8 @@ import java.util.Date
 fun LibraryScreen(
     projects: List<Project>?,
     templates: List<Project>,
+    damaged: List<String> = emptyList(),
+    damagedText: (String) -> String? = { null },
     onCreate: () -> Unit,
     onCreateFromTemplate: (Project, List<android.net.Uri>) -> Unit,
     onDeleteTemplate: (Project) -> Unit,
@@ -126,8 +128,9 @@ fun LibraryScreen(
                 CircularProgressIndicator()
             }
 
-            projects.isEmpty() -> Column(Modifier.fillMaxSize().padding(padding)) {
+            projects.isEmpty() -> Column(Modifier.fillMaxSize().padding(padding).padding(horizontal = Space.l), verticalArrangement = Arrangement.spacedBy(Space.l)) {
                 CrashCard()
+                if (damaged.isNotEmpty()) DamagedCard(damaged, damagedText)
                 EmptyLibrary(Modifier.fillMaxSize())
             }
 
@@ -140,6 +143,7 @@ fun LibraryScreen(
                 verticalArrangement = Arrangement.spacedBy(Space.l),
             ) {
                 item { CrashCard() }
+                if (damaged.isNotEmpty()) item { DamagedCard(damaged, damagedText) }
                 items(projects, key = { it.id }) { project ->
                     ProjectCard(
                         project = project,
@@ -312,7 +316,6 @@ private fun CrashCard() {
     Column(
         Modifier
             .fillMaxWidth()
-            .padding(horizontal = Space.l)
             .background(Palette.surface2, RoundedCornerShape(Radius.card))
             .padding(Space.l),
     ) {
@@ -327,5 +330,27 @@ private fun CrashCard() {
             }) { Text("Share report", color = Palette.ink) }
             TextButton(onClick = { com.tonyvid.app.data.CrashReporter.clear(context); report = null }) { Text("Dismiss", color = Palette.ink2) }
         }
+    }
+}
+
+/** Tells the user a project file is damaged, keeps it, and lets them share it for repair. */
+@Composable
+private fun DamagedCard(ids: List<String>, textOf: (String) -> String?) {
+    val context = androidx.compose.ui.platform.LocalContext.current
+    Column(
+        Modifier.fillMaxWidth().background(Palette.surface2, RoundedCornerShape(Radius.card)).padding(Space.l),
+    ) {
+        Text(
+            if (ids.size == 1) "One project couldn't be opened." else "${ids.size} projects couldn't be opened.",
+            style = MaterialTheme.typography.titleMedium,
+            color = Palette.ink,
+        )
+        Spacer(Modifier.height(Space.xs))
+        Text("Its file is damaged and its backup too. It's been kept, not deleted. Share it so it can be repaired.", style = MaterialTheme.typography.bodySmall, color = Palette.ink2)
+        TextButton(onClick = {
+            val text = ids.joinToString("\n\n") { id -> "Project $id\n" + (textOf(id) ?: "(unreadable)") }
+            val send = android.content.Intent(android.content.Intent.ACTION_SEND).setType("text/plain").putExtra(android.content.Intent.EXTRA_TEXT, text)
+            context.startActivity(android.content.Intent.createChooser(send, "Share damaged project"))
+        }) { Text("Share file", color = Palette.ink) }
     }
 }

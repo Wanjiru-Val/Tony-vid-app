@@ -39,6 +39,7 @@ class MainActivity : ComponentActivity() {
 private fun AppRoot(libraryViewModel: LibraryViewModel = viewModel()) {
     val projects by libraryViewModel.projects.collectAsStateWithLifecycle()
     val templates by libraryViewModel.templates.collectAsStateWithLifecycle()
+    val damaged by libraryViewModel.damaged.collectAsStateWithLifecycle()
     var openProjectId by rememberSaveable { mutableStateOf<String?>(null) }
     val app = LocalContext.current.applicationContext as Application
 
@@ -58,6 +59,8 @@ private fun AppRoot(libraryViewModel: LibraryViewModel = viewModel()) {
         LibraryScreen(
             projects = projects,
             templates = templates,
+            damaged = damaged,
+            damagedText = libraryViewModel::damagedText,
             onCreate = { libraryViewModel.create { openProjectId = it.id } },
             onCreateFromTemplate = { t, uris -> libraryViewModel.createFromTemplate(t, uris) { openProjectId = it.id } },
             onDeleteTemplate = { libraryViewModel.deleteTemplate(it.id) },

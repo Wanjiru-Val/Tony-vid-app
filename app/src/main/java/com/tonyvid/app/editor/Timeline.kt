@@ -66,6 +66,10 @@ import com.tonyvid.core.model.MICROS_PER_SECOND
 import com.tonyvid.core.model.MediaType
 import com.tonyvid.core.model.Project
 import com.tonyvid.core.model.TextItem
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.onClick
+import androidx.compose.ui.semantics.selected
+import androidx.compose.ui.semantics.semantics
 import com.tonyvid.core.model.sourceOffsetFor
 import com.tonyvid.app.ui.theme.Palette
 import com.tonyvid.app.ui.theme.TextStyles
@@ -109,6 +113,7 @@ fun Timeline(
     onMoveEffect: (id: String, startUs: Long) -> Unit,
     onTrimEffect: (id: String, startUs: Long, endUs: Long) -> Unit,
     waveforms: Map<String, FloatArray> = emptyMap(),
+    missing: Set<String> = emptySet(),
     onTrimText: (id: String, startUs: Long, endUs: Long) -> Unit,
     onGestureEnd: () -> Unit,
     onCutTap: (clipIdBefore: String) -> Unit,
@@ -221,6 +226,8 @@ fun Timeline(
                         thumbs = thumbs,
                         thumbnails = thumbnails,
                         onTap = { onSelect(Selection(SelectionKind.MAIN, clip.id)) },
+                        isMissing = clip.mediaUri in missing,
+                        position = "Clip ${project.mainTrack.clips.indexOf(clip) + 1} of ${project.mainTrack.clips.size}",
                         onTrim = onTrim,
                         onTrimEnd = onTrimEnd,
                     )
@@ -414,6 +421,8 @@ private fun ClipBlock(
     onTap: () -> Unit,
     onTrim: (String, Long, Long) -> Unit,
     onTrimEnd: () -> Unit,
+    isMissing: Boolean = false,
+    position: String = "Clip",
 ) {
     val density = LocalDensity.current
     val heightPx = with(density) { ClipHeight.roundToPx() }
@@ -452,7 +461,13 @@ private fun ClipBlock(
             .padding(horizontal = 1.dp)
             .clip(shape)
             .background(MaterialTheme.colorScheme.surfaceVariant)
-            .pointerInput(clip.id) { detectTapGestures { onTap() } },
+            .pointerInput(clip.id) { detectTapGestures { onTap() } }
+            .semantics {
+                contentDescription = "$position, ${if (clip.mediaType == MediaType.IMAGE) "photo" else "video"}, ${formatClock(clip.durationUs)} long" +
+                    (if (isMissing) ", file missing" else "")
+                this.selected = selected
+                onClick { onTap(); true }
+            },
     ) {
         Canvas(Modifier.fillMaxSize()) {
             for ((k, key) in visibleTiles) {
@@ -469,6 +484,14 @@ private fun ClipBlock(
             }
         }
         ClipBadges(clip, Modifier.align(Alignment.BottomStart))
+        if (isMissing) {
+            Text(
+                "Missing",
+                style = MaterialTheme.typography.labelSmall,
+                color = Palette.ink,
+                modifier = Modifier.align(Alignment.TopStart).padding(4.dp).background(Palette.danger.copy(alpha = 0.85f), RoundedCornerShape(4.dp)).padding(horizontal = 4.dp),
+            )
+        }
 
         if (selected) {
             Box(Modifier.fillMaxSize().border(2.dp, Palette.amber, shape))
@@ -659,6 +682,11 @@ private fun LaneItem(
             .background(if (muted) color.copy(alpha = 0.45f) else color)
             .border(if (selected) 2.dp else 1.dp, if (selected) Palette.amber else Palette.hairline, shape)
             .pointerInput(Unit) { detectTapGestures { onTap() } }
+            .semantics {
+                contentDescription = "$label, from ${formatClock(startUs)}, ${formatClock(durationUs)} long"
+                this.selected = selected
+                onClick { onTap(); true }
+            }
             .then(
                 if (!selected) Modifier else Modifier.pointerInput("move") {
                     var origin = 0L

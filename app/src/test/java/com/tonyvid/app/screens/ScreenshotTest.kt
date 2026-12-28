@@ -103,7 +103,10 @@ class ScreenshotTest {
         )
         compose.setContent {
             AppTheme {
-                LibraryScreen(projects, emptyList(), {}, { _, _ -> }, {}, {}, { _, _ -> }, {}, {})
+                LibraryScreen(
+                    projects = projects, templates = emptyList(), onCreate = {}, onCreateFromTemplate = { _, _ -> },
+                    onDeleteTemplate = {}, onOpen = {}, onRename = { _, _ -> }, onDuplicate = {}, onDelete = {},
+                )
             }
         }
         shot(null, File(out, "1-project-list.png"))
